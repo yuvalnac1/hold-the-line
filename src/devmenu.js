@@ -5,14 +5,20 @@ import { BUILD_TILES } from './arena.js';
 
 const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const LABELS = {
+  waveMinInterval: 'Minimum wave gap (s)', waveBudgetMult: 'Wave size ×',
+  neutralDamageMult: 'Automatic bunker damage ×', neutralFrenzyMult: 'Automatic Frenzy boost ×',
+  paidDamageMult: 'Paid bunker damage ×', paidRampStart: 'Paid boost starts (s)',
+  paidRampDuration: 'Paid boost ramp (s)', paidHealthBonus: 'Peak paid HP bonus', paidSpeedBonus: 'Peak paid speed bonus',
   ecoSoftCap: 'Eco income soft cap / tick', ecoOverCap: 'Eco share above cap', lateJitter: 'Late pressure start ± (s)', bossJitter: 'Boss arrival ± (s)', paceJitter: 'Match pace variation ±',
   aiPressureBase: 'CPU attack cap (base)', aiPressurePerSec: 'CPU attack cap / s', aiOffensiveFirst: 'CPU first offensive after (s)', aiOffensiveSpread: 'CPU first offensive spread (s)', aiOffensiveGap: 'CPU offensive gap min (s)', aiOffensiveGapRand: 'CPU offensive gap random (s)',
   revealLinger: 'Ghost stays revealed (s)', ghostSenseRadius: 'Defenders sense ghosts within', startingCoins: 'Starting coins (new players)', startEnergy: 'Starting soul energy', baseIncome: 'Base income (per tick)', incomeInterval: 'Income tick (s)', incomeGrowthPerMin: 'Income growth / min',
   killRewardMult: 'Kill reward ×', bunkerDamageReward: 'Bunker dmg reward / pt', ecoMult: 'Eco boost ×', ecoPerTick: 'Eco share paid per tick', bunkerHealth: 'Bunker health (next match)',
   escalationStart: 'Escalation start (s)', escalationEvery: 'Escalation every (s)', escalationHealth: 'Escalation +health',
   lateStart: 'Late pressure start (s)', lateEvery: 'Late pressure every (s)', lateHealth: 'Late +health / stack', lateSpeed: 'Late +speed / stack', lateBunkerDmg: 'Late +bunker dmg / stack',
-  timeLimit: 'Time limit (s, 0 = none)', duplicateCostIncrease: 'Duplicate defender cost +', buildSpotsPerSide: 'Build spots per side', sellRefund: 'Sell refund',
-  wavesOn: 'Automatic waves', waveStart: 'First wave (s)', waveEvery: 'Wave every (s)', waveSize: 'Wave size at start', waveGrowthPerMin: 'Wave size growth / min',
+  maxEnergy: 'Maximum soul', neutralRewardMult: 'Automatic wave reward ×',
+  frenzyDuration: 'Frenzy duration (s)', frenzyStacks: 'Peak frenzy stacks',
+  timeLimit: 'Time limit (s, 0 = none)', duplicateCostIncrease: 'Duplicate defender cost +', buildSpotsPerSide: 'Defender capacity per side', sellRefund: 'Sell refund',
+  wavesOn: 'Automatic waves', waveStart: 'Base first wave (s)', setupGrace: 'Extra setup time (s)', waveEvery: 'Wave every (s)', waveSize: 'Wave size at start', waveGrowthPerMin: 'Wave size growth / min',
   gameSpeed: 'Game speed', aiDecisionSlow: 'CPU decision s (weakest)', aiDecisionFast: 'CPU decision s (strongest)', tileSpeed: 'Tiles/s at speed 1.0',
 };
 

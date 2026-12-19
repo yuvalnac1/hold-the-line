@@ -1,5 +1,5 @@
 // Computer opponent. Works through the same Game API the player uses.
-import { CONFIG, cardKind, MACHINES, BUNKER_LEVELS } from './config.js';
+import { DECK_SIZE, CONFIG, cardKind, MACHINES } from './config.js';
 import { BUILD_TILES, LANES } from './arena.js';
 import { defStats } from './sim.js';
 
@@ -7,14 +7,14 @@ const DEF_PRIORITY = ['rifleman', 'grenadier', 'samurai', 'mgnest', 'flamethrowe
 const ATTACK_VALUE = { skeleton: 1, zombie: 1.2, bats: 1.4, pumpkin: 1.6, gargoyle: 1.7, ghost: 2.0, mummy: 1.8, golem: 2.0, horseman: 2.2, dragon: 2.5 };
 
 export function aiPickHand(pool) {
-  // 4 attack cards (undead, ≤1 sabotage) + 4 defenders — same slot rules as the player
+  // Prefer the suggested mix, filling any gaps with other available cards.
   const undead = pool.filter(c => cardKind(c) === 'undead').sort((a, b) => CONFIG.undead[b].cost - CONFIG.undead[a].cost);
   const defs = pool.filter(c => cardKind(c) === 'defender');
   const sab = pool.filter(c => cardKind(c) === 'sabotage');
   const attack = [];
   const cheap = undead.slice().reverse();
   if (cheap[0]) attack.push(cheap[0]);              // one cheap undead for steady eco
-  for (const u of undead) if (attack.length < 4 && !attack.includes(u)) attack.push(u);
+  for (const u of undead) if (attack.length < 5 && !attack.includes(u)) attack.push(u);
   const magic = sab.slice().sort(() => Math.random() - 0.5).slice(0, 3);
   if (sab.includes('flare') && !magic.includes('flare') && Math.random() < 0.5) magic[magic.length - 1] = 'flare';
   const want = ['rifleman', 'mgnest', 'grenadier', 'sniper', 'missile', 'flamethrower', 'tank', 'samurai', 'drone', 'commander'];
@@ -26,7 +26,12 @@ export function aiPickHand(pool) {
   if (det) defence.push(det);
   if (heavy && !defence.includes(heavy)) defence.push(heavy);
   for (const w of want) if (defs.includes(w) && !defence.includes(w)) defence.push(w);
-  return [...attack.slice(0, 4), ...defence.slice(0, 4), ...magic];
+  const chosen = new Set([...attack, ...defence.slice(0, 4), ...magic]);
+  for (const id of pool) {
+    if (chosen.size >= DECK_SIZE) break;
+    chosen.add(id);
+  }
+  return [...chosen];
 }
 
 export class AI {
@@ -82,9 +87,28 @@ export class AI {
     // ghosts unseen? try to get detection
     const ghostTrouble = g.units.some(u => u.side === this.side && u.invisible && !u.revealed);
 
+    // Once covered, bank enough for a lead attacker and escorts between builds.
+    if (this.diff !== 'easy' && t >= 45 && myDefs.length >= 3 &&
+        (me.spent.defence >= defShare * totalSpent || g.frenzy() > 0) && !ghostTrouble) {
+      const costs = this.hand('undead').map(id => CONFIG.undead[id].cost).sort((a,b) => a-b);
+      if (costs.length > 1) {
+        const target = Math.min(CONFIG.global.maxEnergy, costs[1] + 3 * costs[0]);
+        if (me.energy >= target || (g.frenzy() > 0 && CONFIG.global.timeLimit - t < 12)) {
+          this.attack();
+          this.sabotage();
+        }
+        return;
+      }
+    }
     let acted = false;
     if (wantDefence || myDefs.length < 2) acted = this.defend(th, cov, ghostTrouble);
+    // Let the first neutral patrol demonstrate the lanes before any paid rush.
+    if (t < 16 - this.skill * 8) return;
+    // Frequent decisions can drain every tick on skeletons before a defender is affordable.
+    if (this.diff !== 'easy' && wantDefence && !acted && me.energy < 50 &&
+        (myDefs.length < CONFIG.global.buildSpotsPerSide || myDefs.some(d => d.level < 2))) return;
     if (!acted || this.diff !== 'easy') this.attack();
+    if (t < 35) return;
     if (this.diff !== 'easy' || Math.random() < 0.3) this.sabotage();
   }
 
@@ -165,7 +189,7 @@ export class AI {
     // upgrade cheapest useful
     const ups = myDefs.filter(d => d.level < 2).sort((a, b) => g.upgradeCost(a) - g.upgradeCost(b));
     for (const d of ups) {
-      if (g.upgradeCost(d) <= me.energy * (this.diff === 'hard' ? 0.8 : 1)) {
+      if (g.upgradeCost(d) <= me.energy) {
         if (d.type === 'commander' && d.level === 1) { if (g.upgrade(d)) return true; continue; }
         if (g.upgrade(d)) return true;
       }
@@ -193,8 +217,11 @@ export class AI {
       }
     }
     // Between offensives: steady pressure with a capped budget (the rest is saved for the next offensive).
-    const cap = c.aiPressureBase + t * c.aiPressurePerSec;
-    const budget = Math.min(cap, me.energy * (this.diff === 'easy' ? 0.5 : 0.65));
+    const ramp = Math.min(1, Math.max(0, (t - 12) / 55));
+    const cap = (c.aiPressureBase + t * c.aiPressurePerSec) * (0.22 + 0.78 * ramp);
+    // Keep enough to respond to a counterattack while the defence is thin.
+    const reserve = t < 60 && g.defenders.filter(d => d.side === this.side).length < 3 ? 25 : 0;
+    const budget = Math.min(cap, me.energy - reserve, me.energy * (this.diff === 'easy' ? 0.5 : t < 45 ? 0.65 : 1));
     this.push(undead, lane, budget);
   }
 
@@ -208,7 +235,7 @@ export class AI {
     const enemy = 1 - this.side;
     const enemyDefs = g.defenders.filter(d => d.side === enemy);
     const hasDetect = enemyDefs.some(d => defStats(d).detect);
-    const searchlight = BUNKER_LEVELS[g.players[enemy].bunkerLevel - 1]?.reveal || 0;
+    const searchlight = g.players[enemy].reveal;
     const hasHeavy = enemyDefs.some(d => defStats(d).heavy);
     let spent = 0, guard = 0;
     // prefer units that exploit gaps

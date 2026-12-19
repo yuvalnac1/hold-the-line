@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { buildUndead, buildDefender, buildSabotageIcon } from './models.js';
 import { cardKind, ALL_CARDS } from '../config.js';
 
-export function renderPortraits() {
+export function renderPortraits(existing = {}) {
+  const missing = [...new Set([...ALL_CARDS, 'dragon'])].filter(id => !existing[id]);
+  if (!missing.length) return existing;
   const Wd = 200, Ht = 240;
   const canvas = document.createElement('canvas');
   const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -17,9 +19,8 @@ export function renderPortraits() {
   const key = new THREE.DirectionalLight(0xffffff, 2.6); key.position.set(2, 4, 3); scene.add(key);
   const rim = new THREE.DirectionalLight(0x88ffaa, 1.6); rim.position.set(-3, 2, -3); scene.add(rim);
   const cam = new THREE.PerspectiveCamera(30, Wd / Ht, 0.1, 50);
-  const out = {};
-  for (const id of [...ALL_CARDS, 'dragon']) {
-    if (out[id]) continue;
+  const out = { ...existing };
+  for (const id of missing) {
     const kind = cardKind(id);
     const m = kind === 'undead' ? buildUndead(id) : kind === 'defender' ? buildDefender(id, 0, 0) : buildSabotageIcon(id);
     const root = m.root;

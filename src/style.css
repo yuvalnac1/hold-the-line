@@ -74,7 +74,7 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
 .card.sel { transform: translateY(-4px); box-shadow: 0 0 0 3px var(--gold), 0 4px 0 #0b0c18, 0 0 18px rgba(255,207,74,.6); }
 .drag-ghost { position: fixed; pointer-events: none; z-index: 40; transform: translate(-50%, -60%) scale(.9) rotate(-4deg); opacity: .95; transition: opacity .12s; }
 .drag-ghost.hidden { opacity: 0; }
-.drag-tip { position: fixed; pointer-events: none; z-index: 41; font-family: var(--font); font-size: 16px; padding: 4px 10px; border-radius: 8px; background: #000a; transform: translate(-50%, 28px); white-space: nowrap; }
+.drag-tip { position: fixed; pointer-events: none; z-index: 41; font-family: var(--font); font-size: 16px; padding: 4px 10px; border-radius: 8px; background: #000a; transform: translate(-50%, 28px); width:max-content; max-width:340px; text-align:center; }
 .drag-tip.bad { color: #ff7b7b; } .drag-tip.good { color: #9dffb0; }
 
 /* ---------- hand select ---------- */
@@ -344,3 +344,258 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
 .pause-note { font-weight: 800; font-size: 13px; color: #a8b4dc; }
 .gear.mute.solo { right: 14px; }
 .pause-btn { margin-left: 96px; }
+
+/* Practice uses a single instruction strip and a click-through target. */
+.tut-panel {
+  width: min(900px, 94vw); display:grid; grid-template-columns:1fr auto;
+  align-items:center; column-gap:18px; padding:10px 18px;
+}
+.tut-step {font-size:14px}
+.tut-text {font-size:18px; line-height:1.28; margin:3px 0}
+.tut-text b {color:#ffdf81}
+.tut-btns {grid-column:2; grid-row:1/3}
+#ui .tut-panel:not(.shop-tut) {pointer-events:none}
+.tut-btns button {pointer-events:auto}
+.practice-idle {opacity:.38; cursor:default}
+.practice-focus {outline:3px solid #ffda5c; outline-offset:3px}
+#ui .practice-ring {
+  position:fixed; pointer-events:none; width:58px; height:58px; border-radius:50%;
+  transform:translate(-50%,-50%) scaleY(.78); border:4px dashed #fff3a0;
+  box-shadow:0 0 14px #ffbf25,inset 0 0 12px #ffbf25;
+  animation:guide 1s ease-in-out infinite alternate;
+}
+@keyframes guide {to {scale:1.12; border-color:#fff}}
+.bunker-panel.enemy {position:relative; padding-right:66px}
+.rival {position:absolute; right:7px; top:6px; width:52px; height:52px; object-fit:cover; object-position:50% 20%; border:2px solid #ff766c; border-radius:14px}
+.bunker-panel.enemy .who {color:#ffd9ca}
+.hud-bottom {width:max-content}
+@media(max-width:1230px) { .hud-bottom {zoom:.88} }
+@media(max-width:1080px) { .hud-bottom {zoom:.78} }
+@media(max-width:940px) { .hud-bottom {zoom:.68} }
+@media(max-height:700px) { .tut-text {font-size:16px} .tut-panel {padding:7px 14px} }
+
+/* One shared description keeps long card lore from shrinking all three rows. */
+.shop .fit {flex:none}
+.shop h2 {display:none}
+.shop .tabs {position:fixed; top:6px; left:50%; transform:translateX(-50%); z-index:3}
+.shop-detail {width:920px; height:58px; text-align:center; padding:7px 16px; font-size:16px; font-weight:700; line-height:21px; background:#0a1126ed; border-radius:14px}
+.shop-detail b {color:var(--gold)}
+.shop-detail .pips {display:inline-flex; margin:0 10px}
+.shop.fit-screen .shop-grid {gap:10px; margin:0}
+.shop.fit-screen .shop-item {width:115px; padding:6px; gap:5px; background:#0c1024cc}
+.shop-item.inspected {box-shadow:0 0 0 2px #ffcf4a; background:#333956}
+.shop-item .card {width:100px; height:107px; cursor:help}
+.shop-item .card img {height:76px}
+.shop-item .card .name {font-size:14px}
+.shop-item .btn.small {display:flex; justify-content:center; align-items:center; gap:4px; font-size:15px; padding:5px 2px; min-height:30px}
+.shop-item .btn.small small {margin:0; font-size:14px; white-space:nowrap}
+.shop.fit-screen .pool-label {font-size:16px; line-height:18px}
+.shop.with-tut {padding-bottom:0}
+.shop-tut {bottom:12px}
+.shop.with-tut .tabs {display:none}
+.shop.with-tut h2 {display:block; position:fixed; top:6px}
+.shop-item .btn.small {white-space:nowrap; color:#362100; text-shadow:none}
+.shop-item .btn.grey {color:#fff}
+.shop-item .lvl-badge, .hud-bottom .lvl-badge {left:auto; right:2px; top:3px; bottom:auto; transform:none; padding:2px 4px}
+.hud-bottom .card .name {bottom:4px; font-size:12px; background:linear-gradient(transparent,#000b); border-radius:6px}
+.shop .shop-grid {align-items:stretch}
+.shop .shop-item {flex-shrink:0}
+@media(max-height:700px) {
+  .shop-item .card {height:94px}
+  .shop-item .card img {height:66px}
+}
+
+/* Profile and battle identity */
+.identity {display:flex; align-items:center; gap:14px; font:18px var(--font); color:#abc4ff; justify-content:space-between; margin-bottom:6px}
+.identity input {width:340px; background:#101731; border:1px solid #516599; border-radius:12px; padding:6px 12px; color:white; font:25px var(--font)}
+.identity .team-input,.team-home {color:var(--gold)}
+.team-home {font-weight:900; font-size:14px}
+.bunker-panel.me .who span:first-child {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+/* Independent card rows. Keep the equipped slots and row titles pinned. */
+.collection {--row:clamp(132px,calc((100dvh - 164px)/3),238px); padding:64px 16px 10px; gap:8px; overflow:hidden}
+.collection.with-tut {--row:clamp(126px,calc((100dvh - 254px)/3),224px)}
+.collection .fit {width:100%; gap:8px}
+.collection h2 {position:absolute; top:10px; left:50%; transform:translateX(-50%); font-size:34px}
+.collection .tabs {margin:0; top:12px}
+.collection .card-info,.collection .shop-detail {flex:none; width:min(100%,1080px); max-width:none; height:56px; min-height:0; margin:0; background:#0b1229ef; border-radius:14px; font-size:clamp(14px,1.2vw,17px); line-height:21px; padding:6px 14px; text-align:center; align-content:center; color:#dae7ff}
+.collection .card-info b {color:var(--gold)}
+.collection .shelves,.collection.fit-screen .shop-body {display:flex; flex-direction:column; gap:9px; width:min(100%,1600px); max-width:none}
+.shelf {--accent:#83ec99; display:grid; align-items:center; grid-template-columns:auto 36px minmax(0,1fr) 36px; gap:6px; height:var(--row); width:100%; padding:0 10px; border-radius:20px; background:linear-gradient(110deg,#203c38f7,#10182ff7 38%,#111830ef); border:1px solid #ffffff24; border-left:4px solid var(--accent)}
+.shelf.def {--accent:#91caff; background:linear-gradient(110deg,#1c3959f7,#10182ff7 38%,#111830ef)}
+.shelf.mag {--accent:#dba4ff; background:linear-gradient(110deg,#422a59f7,#10182ff7 38%,#111830ef)}
+.shelf .pool-label {color:var(--accent); font:clamp(18px,1.6vw,26px) var(--font); text-align:center; margin:0}
+.shop.collection .shelf .pool-label {width:clamp(102px,11vw,168px); font:clamp(17px,1.6vw,26px) var(--font)}
+.shelf small {font:800 13px var(--body); color:#ecf1ff}
+.shop .pool-label small {display:block}
+.shelf .browse {background:#ffffff14; border:1px solid #ffffff25; border-radius:14px; color:var(--accent); font:34px var(--font); height:58px; cursor:pointer}
+.shelf .browse:last-child {grid-column:4}
+.shelf .browse:hover {background:#ffffff32}
+.shelf .browse:disabled {opacity:.28; cursor:default}
+.collection .shelf .pool,.collection .shelf .shop-grid {grid-column:3; display:flex; align-items:center; justify-content:safe center; height:100%; gap:16px; overflow-x:auto; overflow-y:hidden; padding:6px 14px 0; margin:0; scrollbar-color:var(--accent) #ffffff0a; scrollbar-width:thin; overscroll-behavior:contain}
+.collection .shelf .card {flex:none; touch-action:pan-x; cursor:pointer; height:calc(var(--row) - 40px); width:calc((var(--row) - 40px)*.81)}
+.collection .shelf .card img {height:calc(100% - 22px)}
+.collection .shelf .card .name {background:linear-gradient(transparent,#060b1be0 30%); padding:6px 2px 1px; font-size:clamp(13px,1.1vw,17px); border-radius:8px}
+.shelf .lvl-badge {left:auto; right:2px; top:3px; bottom:auto; transform:none; padding:2px 4px}
+.shelf .card.locked {filter:none}
+.shelf .locked img {filter:grayscale(.7) brightness(.52)}
+.shelf .lock {bottom:18px; font-size:15px}
+.shelf .card.sel {box-shadow:0 0 0 3px var(--accent),0 0 18px #0008}
+.shelf .sel::after {content:'✓'; position:absolute; right:4px; top:24px; color:#081526; background:var(--accent); border-radius:50%; width:22px; text-align:center; font-weight:900}
+.equipped {--slot:min(6.7vw,calc((var(--row) - 60px)*.8)); width:calc(4 * var(--slot) + 46px)}
+.equipped small {margin-left:8px}
+.collection .equipped .hand-slots {padding:6px; min-height:0; gap:8px; margin:4px 0 0; justify-content:center}
+.collection .equipped .hand-slots :is(.card,.empty) {height:calc(var(--slot)*1.21); width:var(--slot)}
+.collection .equipped .card img {height:100%}
+.equipped :is(.name,.cost,.lvl-badge) {display:none}
+.collection .shelf .shop-item {width:clamp(114px,calc(var(--row)*.75),178px); padding:3px; gap:5px; background:none}
+.collection .shelf .shop-item .card {width:100%; height:calc(var(--row) - 70px)}
+.collection .shop-item .btn.small {min-height:29px; padding:3px; font-size:16px; gap:9px}
+.collection .shelf .shop-item.inspected {box-shadow:0 0 0 2px var(--gold)}
+@media(max-height:720px){
+  .collection {--row:calc((100dvh - 151px)/3)}
+  .collection.with-tut {--row:calc((100dvh - 229px)/3)}
+  .collection .shelf .shop-item .card {height:calc(var(--row) - 60px)}
+  .collection .shelf .shop-item .card img {height:100%}
+  .collection .shelf .card .name {font-size:13px}
+  .collection .shelf .cost {width:27px;height:27px}
+  .collection .shelf .shop-item {width:110px}
+}
+#ui:has(.collection) .gear.mute {top:12px; bottom:auto}
+.collection .shelf .shop-item .card img {object-position:50% 14%}
+.collection .shelf .card .cost {left:-5px; top:-5px}
+.collection .shelf .card .cost span {font-size:14px}
+.collection .equipped .card {cursor:pointer}
+.collection .equipped .card:hover {outline:2px solid #ffbd77}
+
+.settings-open {position:fixed; right:66px; bottom:14px; z-index:30; padding:0 16px; height:40px; border:1px solid #ffffff40; border-radius:14px; background:#10162aec; color:white; cursor:pointer; font:17px var(--font)}
+.settings-dialog {background:none; color:white; border:none; padding:14px}
+.settings-dialog::backdrop {background:#040616b0; backdrop-filter:blur(4px)}
+.graphics {text-align:center; border:1px solid #ffffff30; background:#0d1437; border-radius:16px; margin:0; padding:12px}
+.graphics legend {font:20px var(--font); color:#ffdf81; padding:0 8px}
+.graphics button {border:0; border-radius:10px; padding:10px 14px; font:17px var(--font); color:#c8d4ff; cursor:pointer; background:transparent}
+.graphics button[aria-pressed=true] {background:linear-gradient(#65adff,#2665d5); color:white; box-shadow:0 3px #15428e}
+.graphics-note {color:#d3dfff; font-size:14px; font-weight:800; margin-top:12px}
+
+/* Home uses the width of the arena for a single, readable deck. */
+.home {--portrait:min(7.55vw,14.5vh,148px); --gap:min(.88vw,16px)}
+.home .topbar {right:clamp(222px,16vw,258px); top:18px}
+.home .profile-chip {padding:8px 22px 8px 9px; gap:16px; border-radius:48px}
+.home .profile-chip .avatar {width:clamp(54px,7vh,78px); height:clamp(54px,7vh,78px)}
+.home .pname {font-size:clamp(20px,1.7vw,30px)}
+.home .team-home {font-size:clamp(17px,1.35vw,23px)}
+.home .xpbar {width:100%; min-width:168px; margin-top:4px}
+.home .coins {font-size:clamp(24px,2vw,34px)}
+#ui:has(.home) :is(.settings-open,.gear.mute) {bottom:auto; top:clamp(28px,4vh,50px); height:48px; font-size:19px}
+#ui:has(.home) .gear.mute {width:48px}
+#ui:has(.home) .settings-open {right:70px}
+.home-mid {position:absolute; top:35%; margin:0; transform:translateY(-50%)}
+.home-mid .btn.big {font-size:clamp(34px,3.4vw,62px); padding:clamp(12px,2vh,24px) clamp(48px,5vw,96px); border-radius:26px}
+.home-nav {top:56%; right:auto; left:50%; transform:translate(-50%,-50%); flex-direction:row; gap:clamp(12px,1.4vw,26px)}
+.home .navbtn {width:clamp(148px,14vw,254px); display:flex; gap:10px; align-items:center; justify-content:center; font-size:clamp(19px,1.55vw,28px); padding:clamp(10px,1.5vh,18px) 0; border:1px solid #889ed166}
+.home .navbtn span {font-size:clamp(26px,2.45vw,42px); margin:0}
+.home .deck-panel {bottom:3vh; flex-direction:row; gap:calc(2 * var(--gap)); padding:12px 1.5vw 18px; background:linear-gradient(#141b34ef,#080e20f7); border:1px solid #ffffff30; border-radius:24px}
+.home .deck-row {flex-direction:column; gap:16px}
+.home .deck-label {font-size:clamp(18px,1.5vw,27px); text-align:center; width:auto}
+.home .deck-cards {gap:var(--gap)}
+.home .deck-panel :is(.card,.empty) {width:var(--portrait); height:calc(var(--portrait)*1.28); margin:0; transform:none; cursor:pointer}
+.home .deck-panel .card:hover {transform:translateY(-5px)}
+.home .deck-panel .card img {height:calc(100% - 20px)}
+.home .deck-panel .card .name {font-size:clamp(13px,1.2vw,21px); background:linear-gradient(transparent,#050917ed 35%); padding-top:10px; border-radius:7px}
+.home .deck-panel .lvl-badge {left:auto; right:3px; top:4px; bottom:auto; transform:none; font-size:clamp(12px,.95vw,16px); padding:2px 5px}
+.home .card .cost,.hud-bottom .card .cost {z-index:2; left:-5px; top:-6px; width:clamp(28px,2.35vw,42px); height:clamp(28px,2.35vw,42px)}
+.home .card .cost span,.hud-bottom .card .cost span {font-size:clamp(15px,1.15vw,20px)}
+/* Keep directions and prices legible during play. */
+.tut-panel {width:min(1140px,95vw); text-align:center; top:98px; padding:12px 20px}
+.shop-tut {top:auto}
+.tut-panel .tut-step {font-size:clamp(15px,1.14vw,19px)}
+.tut-panel .tut-text {font-size:clamp(19px,1.65vw,28px); line-height:1.18; font-weight:800}
+.tut-panel .btn.small {font-size:clamp(17px,1.3vw,23px); padding:10px 16px}
+.tut-panel .tut-btns {align-items:center}
+.tut-panel .tut-text b {color:#ffda6d}
+.bunker-panel .who {font-size:clamp(19px,1.55vw,26px)}
+.hpbar {height:24px}
+.hpbar span {font-size:18px}
+.hud-bottom {zoom:1; gap:8px; padding:8px 12px 10px}
+.hud-bottom .card {width:clamp(62px,7vw,120px);height:clamp(92px,14vh,150px)}
+.hud-bottom .card img {height:calc(100% - 16px)}
+.hud-bottom .card .name {font-size:clamp(13px,1.15vw,19px); line-height:1.03; padding:10px 1px 1px; background:linear-gradient(transparent,#050917ed 34%)}
+.hud-bottom .group-label {font-size:clamp(16px,1.25vw,22px); margin-bottom:6px}
+.hud-bottom .group-cards {gap:clamp(6px,.65vw,12px)}
+.hud-bottom .lvl-badge {font-size:clamp(12px,.94vw,16px)}
+.hud-bottom .energy {width:clamp(90px,8vw,140px)}
+.energy .lbl,.energy .inc {font-size:clamp(15px,1.15vw,20px); text-align:center}
+.energy .inc {color:#e1ccff}
+.sab-status {justify-content:center; flex-wrap:wrap; width:85%; text-align:center}
+.sab-status div,.squad-bar,.squad-bar b,.drag-tip,.toast {font-size:clamp(17px,1.25vw,22px); text-align:center}
+.squad-bar .sq-hint {font-size:15px;color:#c7d1f4}
+.toast {bottom:max(175px,calc(14vh + 75px))}
+.dpanel {width:310px}
+.dpanel h3 {padding-right:22px}
+.dpanel .up,.dpanel .stats,.dpanel .lbl,.dpanel .up small,.dpanel .tg button {font-size:15px; text-align:center}
+.dpanel .up {font-size:18px}
+.dpanel .tg button {padding:7px 4px}
+.dpanel .x {font-size:26px; color:#fff}
+@media(max-width:1180px){
+  .hud-bottom .card {width:6.85vw}
+  .hud-bottom .cards {gap:6px}
+  .hud-bottom .card-group + .card-group {padding-left:6px}
+  .hud-bottom .group-cards {gap:5px}
+  .hud-bottom .energy {width:84px}
+  .hud-bottom .lvl-badge {padding:1px 2px}
+}
+@media(max-width:960px){.hud-bottom {zoom:.88}}
+@media(max-height:700px){
+  .tut-panel {padding:6px 12px;column-gap:10px}
+  .tut-panel .btn.small {padding:7px 10px}
+  .tut-panel .tut-text {font-size:18px}
+  .home .deck-panel {bottom:2vh; padding:6px 12px 12px}
+  .home .deck-row {gap:10px}
+  .hud-bottom .energy .orb {width:56px;height:56px;font-size:23px}
+  .hud-bottom .energy .lbl {display:none}
+  .hud-bottom .energy .inc {margin-top:8px}
+}
+#ui:has(.hud-top) .gear.mute {top:10px; bottom:auto; left:calc(50% - 140px); width:44px; height:44px; border-radius:12px; background:var(--panel)}
+#ui:has(.tut-panel) .sab-status {display:none}
+@media(max-height:680px){
+  .dpanel .stats,.dpanel .tg button,.dpanel .up small {font-size:14px}
+  .dpanel .row {margin-top:4px}
+  .dpanel .up {padding:5px 8px}
+}
+
+.bunker-workshop {display:flex; gap:16px; margin:24px 0; padding:16px; border-radius:26px; background:#080f23dc}
+.bunker-track {display:flex; flex-direction:column; align-items:center; gap:14px; width:256px; padding:20px 12px; background:linear-gradient(#304676,#171e3b); border:1px solid #799bce70; border-radius:18px; text-align:center}
+.bunker-track .track-icon {font-size:58px}
+.bunker-track h3 {font:28px var(--font); margin:0}
+.bunker-track .pips {gap:6px;margin:0}
+.bunker-track .pips i {width:28px; height:9px}
+.bunker-track .track-stat {font:20px var(--font)}
+.bunker-track .track-stat b {color:#91f8ad}
+.bunker-track .track-note {font:800 16px var(--body);color:#d3ddfc;min-height:64px}
+.bunker-track .btn {margin-top:auto; width:100%;font-size:19px; padding:12px 5px}
+
+.recruit .pause-box {width:min(590px,94vw); padding:clamp(14px,3vh,32px); gap:clamp(8px,1.8vh,18px)}
+.recruit-avatar {width:clamp(74px,14vh,140px); aspect-ratio:1; object-fit:cover; object-position:50% 20%; border:4px solid #70afff; border-radius:50%; box-shadow:0 5px 0 #153565}
+.recruit .identity {width:100%; margin:0; font-size:20px}
+.recruit input {width:69%; padding:10px 14px}
+.identity input:focus {outline:2px solid var(--gold)}
+.recruit-note {color:#d3ddfc; font-size:17px; font-weight:800; text-align:center}
+
+.timer-box.final::after { content: "FRENZY"; font: 16px var(--font); color: #ffd76b; letter-spacing: 1px; }
+
+/* Flexible 12-card decks. Equipped cards stay visible even with all ten of one type. */
+.deck-count {font-size:.75em; color:#ffd672; margin-left:8px}
+.deck-count.ready {color:#99f4b4}
+.deck-mix {font-weight:900; color:#ffe18b}
+.collection .equipped {--slot:min(6.2vw,calc((var(--row) - 60px)*.8)); width:calc(5 * var(--slot) + 46px)}
+.collection .equipped .hand-slots {height:calc(var(--slot)*1.21 + 16px); color:#bbc7dd; font-weight:800}
+.collection .equipped .hand-slots.dense {display:grid; grid-template-columns:repeat(5,auto); grid-template-rows:repeat(2,1fr); gap:6px 12px}
+.collection .equipped .dense .card {width:calc(var(--slot)*.46); height:calc(var(--slot)*.56); padding:2px; border-radius:7px}
+.home {--portrait:min(6.85vw,14.5vh,148px); --gap:min(.8vw,16px)}
+.hud-bottom .card {width:min(6.35vw,120px)}
+.hud-bottom .group-label {white-space:nowrap; letter-spacing:.035em}
+.hud-bottom .card-group:has(.group-cards > :only-child) .group-label {font-size:clamp(12px,1.12vw,18px)}
+@media(max-width:1100px) {
+  .hud-bottom .card {width:6.1vw}
+  .hud-bottom .card .name {font-size:12px}
+}

@@ -29,7 +29,7 @@ export class View {
   }
 
   reset() {
-    for (const m of this.units.values()) this.scene.remove(m.root);
+    for (const m of this.units.values()) this.scene.remove(m.root, m.hb);
     for (const m of this.defs.values()) this.scene.remove(m.root);
     for (const m of this.projs.values()) this.scene.remove(m);
     for (const m of this.drones.values()) this.scene.remove(m.root);
@@ -190,7 +190,7 @@ export class View {
       seen.add(u.id);
       let m = this.units.get(u.id);
       if (!m) {
-        m = buildUndead(u.type);
+        m = buildUndead(u.type, u.neutral ? null : u.owner);
         const c = CONFIG.undead[u.type];
         m.base = (c.size || 1) * (m.scale || 1) * UNIT_SCALE;
         m.root.scale.setScalar(0.01);
@@ -217,6 +217,7 @@ export class View {
         }
         if (u.revived) m.root.traverse(o => { if (o.isMesh && o.material && o.material.emissive && !o.material.transparent) { o.material = o.material.clone(); o.material.emissive.setHex(0x1a7a30); o.material.emissiveIntensity = 0.5; } });
         this.scene.add(m.root);
+        m.root.userData.actor = true;
         this.units.set(u.id, m);
         m.squash = 0;
       }
@@ -238,6 +239,7 @@ export class View {
         let op;
         if (u.owner === 0) op = 0.6; else op = u.revealed ? 0.8 : 0.16 + Math.sin(t * 5 + u.id) * 0.05;
         m.op = m.op == null ? op : m.op + (op - m.op) * Math.min(1, dt * 6);
+        if (m.parts.fadeMats[2]) m.parts.fadeMats[2].opacity = m.op;
         m.parts.fadeMats[0].opacity = m.op; m.parts.fadeMats[1].opacity = Math.min(1, m.op * 1.2);
       }
       if (m.shieldRocks) m.shieldRocks.forEach((r, k) => {
@@ -268,7 +270,7 @@ export class View {
         if (p.armL && !p.armsForward) { p.armL.rotation.x = -sw * amp * 0.8; p.armR.rotation.x = sw * amp * 0.8; }
         else if (p.armL) { p.armL.rotation.z = Math.sin(ph * 0.5) * 0.1; p.armR.rotation.z = -Math.sin(ph * 0.5) * 0.1; }
         p.body.position.y = (p.body.userData.y0 ??= p.body.position.y) + Math.abs(Math.cos(ph)) * (m.walk === 'run' ? 0.06 : 0.03);
-        p.body.rotation.x = m.walk === 'run' ? 0.25 : m.walk === 'shamble' ? 0.12 : 0.04;
+        p.body.rotation.x = u.pushing ? 0.4 : m.walk === 'run' ? 0.25 : m.walk === 'shamble' ? 0.12 : 0.04;
         p.body.rotation.z = m.walk === 'shamble' ? Math.sin(ph * 0.5) * 0.12 : 0;
         if (p.cape) p.cape.rotation.x = 0.25 + Math.sin(t * 6) * 0.1;
         break;
@@ -336,6 +338,7 @@ export class View {
           m.root.add(br); m.buffRing = br;
         }
         this.scene.add(m.root);
+        m.root.userData.actor = true;
         this.defs.set(d.id, m);
         if (d.type === 'drone' && !this.drones.has(d.id)) { const dm = droneModel(d.side); dm.root.scale.setScalar(DEF_SCALE * 1.2); this.scene.add(dm.root); this.drones.set(d.id, dm); }
       }
@@ -479,6 +482,7 @@ export class View {
         const lane = LANES[s][l];
         for (let k = 0; k < 3; k++) {
           lanePoint(lane, Math.random() * lane.length, lp);
+          if (game.litThroughFog(s, lp.x, lp.y)) continue;
           this.unitWorld(lp.x + (Math.random() - 0.5), lp.y + (Math.random() - 0.5), 0.3, v3);
           this.fx.smoke.spawn({ x: v3.x, y: v3.y, z: v3.z, vx: (Math.random() - 0.5) * 0.3, vy: 0.1, life: 1.6, size: 1.2, size1: 2.2, r: 0.62, g: 0.66, b: 0.75, a: 0.0, a1: 0.0, spinV: 0.3 });
           const q = this.fx.smoke.p[this.fx.smoke.p.length - 1]; q.a = 0.55; q.a1 = 0;
@@ -488,6 +492,8 @@ export class View {
     // bunker damage visuals
     for (const b of this.stage.bunkers) {
       const p = game.players[b.side];
+      b.lightEdge.visible = !b.dead && p.piercesFog && game.fogUntil[b.side].some(end => end > game.t);
+      if (b.lightEdge.visible) b.lightEdge.scale.setScalar(p.reveal);
       const frac = p.bunkerHp / p.bunkerMax;
       const nCr = Math.ceil((1 - frac) * b.cracks.length);
       b.cracks.forEach((c, k) => c.visible = k < nCr);
@@ -525,6 +531,14 @@ export class View {
           this.fx.greenPuff(v3, 0.7);
           a.play('gate', { pan: panOf(g.x) });
           if (Math.random() < 0.6) a.play('groan', { pan: panOf(g.x), unit: e.unit });
+          break;
+        }
+        case 'push': {
+          const u = e.unit;
+          if (u.alive && u.owner === 0 && u.pushBonus) {
+            toWorld(u.x, u.y, v3); v3.y = 1.5;
+            this.fx.text(v3, 'Push!', 'risen');
+          }
           break;
         }
         case 'place': {
@@ -611,7 +625,7 @@ export class View {
           this.fx.explosion(v3.set(v3.x + (e.side === 0 ? 1 : -1), 0.4, v3.z + (Math.random() - 0.5) * 1.5), 0.6);
           this.fx.text(v3.setY(1.6), '-' + fmt(e.dmg), 'bunker');
           if (e.side === 0) { this.stage.addShake(0.25); this.onPlayerBunkerHit && this.onPlayerBunkerHit(e); }
-          else { this.stage.addShake(0.06); this.fx.text(v3.setY(2.2), '+' + fmt(e.reward), 'bounty'); }
+          else { this.stage.addShake(0.06); if (e.reward >= 0.05) this.fx.text(v3.setY(2.2), '+' + fmt(e.reward), 'bounty'); }
           a.play('bunker', { pan: panOf(b.x), mine: e.side === 0 });
           break;
         }
@@ -698,14 +712,14 @@ export class View {
       case 'bats': this.fx.greenPuff(p, 0.35); for (let k = 0; k < 3; k++) this.fx.chunk(p, 0x40304f, 1.5); break;
       default: this.fx.greenPuff(p, 0.9); this.fx.bones(p, 4);
     }
-    if (u.side === 0) { this.fx.text(p, '+' + fmt(e.reward), 'bounty'); }
+    if (u.side === 0 && e.reward >= 0.05) { this.fx.text(p, '+' + fmt(e.reward), 'bounty'); }
     this.sound.play(u.type === 'gargoyle' || u.type === 'golem' ? 'crumble' : u.type === 'ghost' ? 'wail' : 'rattle', { pan: panOf(u.x) });
     void c;
   }
 
   onGameOver(e, game) {
     const loser = e.winner === 0 ? 1 : e.winner === 1 ? 0 : -1;
-    if (loser < 0) return;
+    if (loser < 0 || e.reason === 'time') return;
     const b = this.stage.bunkers[loser];
     b.dead = true;
     const c = toWorld(b.x, b.y, new THREE.Vector3());

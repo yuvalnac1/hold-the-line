@@ -1,5 +1,5 @@
 // Pure game simulation — no DOM, no rendering. Runs in the browser and in Node (balance tests).
-import { CONFIG, MACHINES, cardKind, BUNKER_LEVELS, BOSS_TIMELINE, BOSS_CYCLE } from './config.js';
+import { CONFIG, MACHINES, cardKind, bunkerStats, BOSS_TIMELINE, BOSS_CYCLE } from './config.js';
 import { LANES, lanePoint, isBuildable, BUILD_TILES, LANE_SAMPLES, BUNKER, tileKey } from './arena.js';
 
 const TARGET_MODES = ['first', 'last', 'strongest', 'closest'];
@@ -7,6 +7,13 @@ export { TARGET_MODES };
 
 let NEXT_ID = 1;
 const tmp = {};
+
+// Round once, after all bonuses and before shield absorption.
+export function bunkerHitDamage(type, neutral = false, frenzyMult = 1) {
+  const g = CONFIG.global;
+  const base = CONFIG.undead[type].bunkerDamage;
+  return Math.round(base * (neutral ? g.neutralDamageMult : g.paidDamageMult) * frenzyMult);
+}
 
 export function defStats(def) {
   const c = CONFIG.defenders[def.type];
@@ -24,10 +31,9 @@ export class Game {
     this.winner = null;
     this.endReason = '';
     this.players = [0, 1].map(i => ({
-      energy: g.startEnergy,
+      energy: Math.min(g.startEnergy, g.maxEnergy),
       eco: 0,
-      bunkerHp: g.bunkerHealth + (BUNKER_LEVELS[(mods[i]?.bunkerLevel || 1) - 1]?.hp || 0),
-      bunkerMax: g.bunkerHealth + (BUNKER_LEVELS[(mods[i]?.bunkerLevel || 1) - 1]?.hp || 0),
+      ...bunkerStats(mods[i]?.bunkerLevel, mods[i]?.bunkerGear),
       bunkerLevel: mods[i]?.bunkerLevel || 1,
       turretCd: 0,
       hand: hands ? hands[i].slice() : [],
@@ -46,6 +52,7 @@ export class Game {
     this.waveTimer = 0;
     this.waveNo = 0;
     this.units = [];
+    this.pushLanes = Array.from({ length: 6 }, () => []);
     this.defenders = [];
     this.projectiles = [];
     this.grounds = [];
@@ -72,17 +79,39 @@ export class Game {
     const g = CONFIG.global;
     return t >= g.escalationStart ? Math.floor((t - g.escalationStart) / g.escalationEvery) + 1 : 0;
   }
+  frenzy(t = this.t) {
+    const {timeLimit, frenzyDuration} = CONFIG.global;
+    const duration = Math.min(timeLimit, frenzyDuration);
+    if (this.tutorial || duration <= 0) return 0;
+    return Math.max(0, Math.min(1, (t - (timeLimit - duration)) / duration));
+  }
   lateStacks(t = this.t) {
+    if (CONFIG.global.timeLimit > 0) return this.frenzy(t) * CONFIG.global.frenzyStacks;
     const g = CONFIG.global;
     const start = g.lateStart + this.lateOffset;
     return t >= start ? Math.floor((t - start) / g.lateEvery) + 1 : 0;
   }
-  hpMult() {
+  pressure(neutral) {
     const g = CONFIG.global;
-    return (1 + g.escalationHealth * this.pace * this.escalationStacks()) * (1 + g.lateHealth * this.pace * this.lateStacks());
+    return this.pace * this.lateStacks() * (neutral && g.timeLimit > 0 ? g.neutralFrenzyMult : 1);
   }
-  speedMult() { return 1 + CONFIG.global.lateSpeed * this.pace * this.lateStacks(); }
-  bunkerMult() { return 1 + CONFIG.global.lateBunkerDmg * this.pace * this.lateStacks(); }
+  paidRamp(neutral) {
+    if (neutral || this.tutorial) return 0;
+    const g = CONFIG.global;
+    return Math.max(0, Math.min(1, (this.t - g.paidRampStart) / Math.max(1, g.paidRampDuration)));
+  }
+  hpMult(neutral = false) {
+    const g = CONFIG.global;
+    return (1 + g.escalationHealth * this.pace * this.escalationStacks()) * (1 + g.lateHealth * this.pressure(neutral))
+      * (1 + g.paidHealthBonus * this.paidRamp(neutral));
+  }
+  speedMult(neutral = false) {
+    const g = CONFIG.global;
+    return (1 + g.lateSpeed * this.pressure(neutral)) * (1 + g.paidSpeedBonus * this.paidRamp(neutral));
+  }
+  bunkerDamage(type, neutral = false) {
+    return bunkerHitDamage(type, neutral, 1 + CONFIG.global.lateBunkerDmg * this.pressure(neutral));
+  }
   incomePerTick(side) {
     const g = CONFIG.global;
     const p = this.players[side];
@@ -120,6 +149,17 @@ export class Game {
       p.spent.attack += c.cost;
     }
     const side = 1 - owner;
+    // Separate simultaneous reinforcements behind a slower leader, including CPU sends.
+    if (!c.flying && !c.invisible && stagger === 0) {
+      let tail = 0, behindSlower = false;
+      for (const u of this.units) {
+        if (u.side !== side || u.lane !== lane || !u.alive || u.neutral || u.invisible || u.flying || u.d > 0.3) continue;
+        const ahead = CONFIG.undead[u.type];
+        if (ahead.speed < c.speed) behindSlower = true;
+        tail = Math.max(tail, 0.55 * ahead.size - u.d);
+      }
+      if (behindSlower) stagger = tail;
+    }
     const count = c.swarmCount || 1;
     for (let i = 0; i < count; i++) {
       this.spawnUnit(type, side, lane, -stagger - i * 0.35, null);
@@ -135,7 +175,7 @@ export class Game {
 
   spawnUnit(type, side, lane, d = 0, parent = null, hpOverride = null, neutral = false) {
     const c = CONFIG.undead[type];
-    const mult = parent ? parent.hpMult : this.hpMult() * (neutral ? 1 : this.undeadPower(1 - side, type));
+    const mult = parent ? parent.hpMult : this.hpMult(neutral) * (neutral ? 1 : this.undeadPower(1 - side, type));
     const maxHp = (hpOverride ?? c.health) * mult;
     const u = {
       id: NEXT_ID++, type, side, owner: 1 - side, lane, d,
@@ -224,7 +264,7 @@ export class Game {
   sellValue(def) { return Math.round(def.paid * CONFIG.global.sellRefund); }
   sell(def) {
     const p = this.players[def.side];
-    p.energy += this.sellValue(def);
+    this.credit(p, this.sellValue(def));
     p.counts[def.type] = Math.max(0, (p.counts[def.type] || 1) - 1);
     this.defenders = this.defenders.filter(d => d !== def);
     this.occupied[def.side].delete(tileKey(def.i, def.j));
@@ -273,7 +313,12 @@ export class Game {
   }
 
   // ----- dev helpers -----
-  devEnergy(side, n) { this.players[side].energy += n; }
+  credit(player, amount) {
+    const before = player.energy;
+    player.energy = Math.min(CONFIG.global.maxEnergy, before + amount);
+    return player.energy - before;
+  }
+  devEnergy(side, n) { this.credit(this.players[side], n); }
   devHeal(side) { this.players[side].bunkerHp = this.players[side].bunkerMax; }
   devBoss() { this.spawnBoss(this.nextBoss(true)); }
   devSkipToEnd() { this.players[1].bunkerHp = 1; }
@@ -313,7 +358,7 @@ export class Game {
     this.incomeTimer += dt;
     while (this.incomeTimer >= g.incomeInterval) {
       this.incomeTimer -= g.incomeInterval;
-      for (let s = 0; s < 2; s++) this.players[s].energy += this.incomePerTick(s);
+      for (let s = 0; s < 2; s++) this.credit(this.players[s], this.incomePerTick(s));
       this.emit({ type: 'income' });
     }
 
@@ -332,8 +377,9 @@ export class Game {
     this.updateStrikes(dt);
     if (this.units.some(u => !u.alive)) this.units = this.units.filter(u => u.alive);
 
-    if (!this.over && g.timeLimit > 0 && this.t >= g.timeLimit) {
-      const a = this.players[0].bunkerHp, b = this.players[1].bunkerHp;
+    if (!this.over && !this.tutorial && g.timeLimit > 0 && this.t + 1e-8 >= g.timeLimit) {
+      this.t = g.timeLimit;
+      const [a, b] = this.players.map(p => p.bunkerHp / p.bunkerMax);
       this.finish(a > b ? 0 : b > a ? 1 : -1, 'time');
     }
     if (this.headless) this.events.length = 0;
@@ -341,15 +387,25 @@ export class Game {
 
   // Automatic undead waves that attack BOTH bunkers (same wave mirrored), growing with time.
   // They belong to nobody: no soul energy for bunker hits, but defenders still earn kill rewards.
-  waveComposition(n, t) {
+  wavePace(t) {
     const g = CONFIG.global;
-    const size = Math.round(g.waveSize + g.waveGrowthPerMin * t / 60);
+    // Preserve the first 45 seconds. Cap escalation to bound late-game spawn load.
+    const ramp = Math.min(1, Math.max(0, (t - 45) / 210));
+    return {
+      interval: g.waveEvery - Math.max(0, g.waveEvery - g.waveMinInterval) * (0.8 * ramp + 0.2 * this.frenzy(t)),
+      budget: Math.round(g.waveBudgetMult * (g.waveSize + g.waveGrowthPerMin * Math.min(t, 300) / 60 + 5 * ramp + 2 * this.frenzy(t))),
+      skeletonChance: 0.55 - 0.25 * ramp,
+    };
+  }
+
+  waveComposition(n, t) {
+    const {budget, skeletonChance} = this.wavePace(t);
     const pool = [['skeleton', 0], ['zombie', 50], ['bats', 90], ['pumpkin', 130], ['mummy', 170], ['gargoyle', 200]].filter(([, at]) => t >= at).map(([id]) => id);
     const out = [];
-    let left = size;
+    let left = budget;
     while (left > 0) {
       // mostly skeletons; tougher units become likelier later
-      const id = Math.random() < 0.55 ? 'skeleton' : pool[Math.floor(Math.random() * pool.length)];
+      const id = Math.random() < skeletonChance ? 'skeleton' : pool[Math.floor(Math.random() * pool.length)];
       out.push(id);
       left -= id === 'bats' ? 3 : id === 'skeleton' || id === 'zombie' ? 1 : 2;
     }
@@ -357,10 +413,10 @@ export class Game {
   }
   updateWaves(dt) {
     const g = CONFIG.global;
-    if (!g.wavesOn || this.tutorial || this.t < g.waveStart) return;
+    if (!g.wavesOn || this.tutorial || this.t < g.waveStart + g.setupGrace) return;
     this.waveTimer -= dt;
     if (this.waveTimer > 0) return;
-    this.waveTimer = g.waveEvery;
+    this.waveTimer = this.wavePace(this.t).interval;
     this.waveNo++;
     const lane = Math.floor(Math.random() * 3);
     const comp = this.waveComposition(this.waveNo, this.t);
@@ -376,14 +432,14 @@ export class Game {
   updateBunkerTurrets(dt) {
     for (let side = 0; side < 2; side++) {
       const p = this.players[side];
-      const tur = BUNKER_LEVELS[p.bunkerLevel - 1]?.turret;
+      const tur = p.turret;
       if (!tur) continue;
       p.turretCd -= dt;
       if (p.turretCd > 0) continue;
       const b = BUNKER[side];
       let best = null, bd = Infinity;
       for (const u of this.units) {
-        if (!u.alive || u.side !== side || (u.invisible && !u.revealed)) continue;
+        if (!u.alive || u.side !== side || this.hiddenByFog(u) || (u.invisible && !u.revealed)) continue;
         const dd = Math.hypot(u.x - b.x, u.y - b.y);
         const score = dd - (u.invisible ? 3 : 0);   // shoot spotted ghosts first
         if (dd <= tur.range && score < bd) { bd = score; best = u; }
@@ -439,8 +495,8 @@ export class Game {
     }
     // every defender senses ghosts that pass right next to it
     if (g.ghostSenseRadius > 0) for (const d of this.defenders) if (!(MACHINES.includes(d.type) && this.empUntil[d.side] > this.t)) revealers[d.side].push({ x: d.x, y: d.y, r: g.ghostSenseRadius });
-    // bunker searchlight (bunker level 2+)
-    for (let side = 0; side < 2; side++) { const r = BUNKER_LEVELS[this.players[side].bunkerLevel - 1]?.reveal || 0; if (r > 0) revealers[side].push({ x: BUNKER[side].x, y: BUNKER[side].y, r }); }
+    // bunker searchlight
+    for (let side = 0; side < 2; side++) { const r = this.players[side].reveal; if (r > 0) revealers[side].push({ x: BUNKER[side].x, y: BUNKER[side].y, r }); }
     for (const u of this.units) {
       if (!u.invisible) continue;
       let seen = this.flareUntil[u.side] > this.t;
@@ -450,9 +506,59 @@ export class Game {
     }
   }
 
+  // Resolve contact along path distance so a bend or crossing cannot join two squads.
+  resolvePushes() {
+    const stats = CONFIG.undead;
+    for (const line of this.pushLanes) line.length = 0;
+    for (const u of this.units) {
+      u.moveSpeed = stats[u.type].speed;
+      u.pushing = false;
+      if (!u.alive || u.frozen || u.d < 0 || u.flying || u.invisible || u.neutral) {
+        u.pushBonus = 0;
+        continue;
+      }
+      this.pushLanes[u.side * 3 + u.lane].push(u);
+    }
+    for (const line of this.pushLanes) {
+      line.sort((a, b) => b.d - a.d || a.id - b.id);
+      for (let i = 0; i < line.length;) {
+        const lead = line[i];
+        const base = lead.moveSpeed;
+        let limit = Infinity, count = 0, end = i + 1;
+        for (; end < line.length; end++) {
+          const back = line[end], front = line[end - 1];
+          const reach = 0.33 * (stats[front.type].size + stats[back.type].size);
+          if (front.d - back.d > reach || back.moveSpeed < base) break;
+          if (back.moveSpeed > base) {
+            count++;
+            limit = Math.min(limit, back.moveSpeed);
+          }
+        }
+        // An equally slow unit at the front cannot be pushed by another slow unit.
+        if (!count) {
+          for (; i < end; i++) line[i].pushBonus = 0;
+          continue;
+        }
+        const speed = Math.min(limit, base * (1 + 0.15 * Math.min(3, count)));
+        const bonus = Math.round((speed / base - 1) * 100);
+        if (!lead.pushBonus && this.t >= (lead.nextPushCue || 0)) {
+          this.emit({type:'push', unit:lead});
+          lead.nextPushCue = this.t + 3;
+        }
+        for (let k = i; k < end; k++) {
+          const u = line[k];
+          u.pushing = u.moveSpeed > base;
+          u.pushBonus = u.pushing ? 0 : bonus;
+          u.moveSpeed = speed;
+        }
+        i = end;
+      }
+    }
+  }
+
   updateUnits(dt) {
     const g = CONFIG.global;
-    const sm = this.speedMult();
+    const sm = this.speedMult(), neutralSpeed = this.speedMult(true);
     for (const u of this.units) {
       if (!u.alive) continue;
       const c = CONFIG.undead[u.type];
@@ -470,22 +576,27 @@ export class Game {
           for (let k = 0; k < 2; k++) { const m = this.spawnUnit(c.summon, u.side, u.lane, Math.max(0.2, u.d - 0.4 - k * 0.3), null, null, true); this.emit({ type: 'summon', x: m.x, y: m.y }); }
         }
       }
-      if (this.freezeUntil[u.side][u.lane] > this.t) { u.frozen = true; this.positionUnit(u); continue; }
-      u.frozen = false;
-      u.d += c.speed * sm * g.tileSpeed * dt;
+      u.frozen = this.freezeUntil[u.side][u.lane] > this.t;
+    }
+    this.resolvePushes();
+    for (const u of this.units) {
+      if (!u.alive || u.frozen) continue;
+      const c = CONFIG.undead[u.type];
+      u.d += u.moveSpeed * (u.neutral ? neutralSpeed : sm) * g.tileSpeed * dt;
       const lane = LANES[u.side][u.lane];
       if (u.d >= lane.length) {
         u.alive = false;
-        let dmg = c.bunkerDamage * this.bunkerMult();
+        let dmg = this.bunkerDamage(u.type, u.neutral);
         const p = this.players[u.side];
         if (p.shieldHp > 0 && p.shieldUntil > this.t) {
           const absorbed = Math.min(p.shieldHp, dmg); p.shieldHp -= absorbed; dmg -= absorbed;
           this.emit({ type: 'shieldBlock', side: u.side, amt: absorbed });
           if (dmg <= 0) continue;
         }
-        p.bunkerHp = Math.max(0, p.bunkerHp - dmg);
-        const reward = u.neutral ? 0 : dmg * g.bunkerDamageReward;
-        if (!u.neutral) { const atk = this.players[u.owner]; atk.energy += reward; atk.damageDealt += dmg; }
+        dmg = Math.min(p.bunkerHp, dmg);
+        p.bunkerHp -= dmg;
+        let reward = 0;
+        if (!u.neutral) { const atk = this.players[u.owner]; reward = this.credit(atk, dmg * g.bunkerDamageReward); atk.damageDealt += dmg; }
         this.emit({ type: 'bunkerHit', side: u.side, dmg, unit: u, reward });
         if (p.bunkerHp <= 0) { this.finish(u.owner, 'bunker'); return; }
         continue;
@@ -494,10 +605,19 @@ export class Game {
     }
   }
 
+  litThroughFog(side, x, y) {
+    const p = this.players[side], b = BUNKER[side];
+    return p.piercesFog && (x - b.x) ** 2 + (y - b.y) ** 2 <= p.reveal ** 2;
+  }
+
+  hiddenByFog(u) {
+    return this.fogUntil[u.side][u.lane] > this.t && !this.litThroughFog(u.side, u.x, u.y);
+  }
+
   // Is unit targetable by this defender?
   canTarget(def, s, u) {
     if (!u.alive || u.side !== def.side || u.d < 0.2) return false;
-    if (this.fogUntil[u.side][u.lane] > this.t) return false;
+    if (this.hiddenByFog(u)) return false;
     if (u.invisible && !u.revealed && !s.detect) return false;
     return true;
   }
@@ -798,7 +918,7 @@ export class Game {
     this.emit({ type: 'explosion', x, y, r, kind });
     for (const u of this.units) {
       if (!u.alive || u.side !== side || u.d < 0.2) continue;
-      if (this.fogUntil[u.side][u.lane] > this.t) continue;
+      if (this.hiddenByFog(u)) continue;
       // explosions hit everything in the blast — including invisible ghosts, which get exposed
       if (Math.hypot(u.x - x, u.y - y) <= r + 0.25) { if (u.invisible) u.revealedUntil = this.t + CONFIG.global.revealLinger; this.applyHit(u, dmg, heavy, side); }
     }
@@ -854,8 +974,8 @@ export class Game {
     u.alive = false;
     const c = CONFIG.undead[u.type];
     const defender = this.players[u.side];
-    const reward = c.killReward * CONFIG.global.killRewardMult;
-    defender.energy += reward;
+    const reward = this.credit(defender, c.killReward * CONFIG.global.killRewardMult *
+      (u.neutral ? CONFIG.global.neutralRewardMult : 1));
     defender.kills++;
     this.emit({ type: 'kill', unit: u, reward, x: u.x, y: u.y });
     if (c.splitType) {

@@ -4,23 +4,25 @@
 export const DEFAULT_CONFIG = {
   global: {
     startingCoins: 400,       // coins a brand-new player starts with (spent in the tutorial's shop step)
-    startEnergy: 170,
+    startEnergy: 330,
+    maxEnergy: 400,
     baseIncome: 6,            // paid every incomeInterval seconds
     incomeInterval: 2,
-    incomeGrowthPerMin: 0.10, // +10% per minute
-    killRewardMult: 1.0,
-    bunkerDamageReward: 3,    // soul energy per point of bunker damage
+    incomeGrowthPerMin: 0.05, // +5% per minute
+    killRewardMult: 0.75,
+    neutralRewardMult: 0.15,
+    bunkerDamageReward: 1,    // soul energy per point of bunker damage
     ecoMult: 1.0,             // multiplier on each undead's income boost
-    ecoPerTick: 0.32,         // share of an undead's income boost paid each income tick
-    ecoSoftCap: 40,           // income boost per tick above this grows more slowly…
-    ecoOverCap: 0.35,         // …only this share of the extra counts (stops runaway late economies)
+    ecoPerTick: 0.14,         // share of an undead's income boost paid each income tick
+    ecoSoftCap: 7,           // income boost per tick above this grows more slowly…
+    ecoOverCap: 0,         // …only this share of the extra counts (stops runaway late economies)
     bunkerHealth: 100,
     revealLinger: 2.5,        // a spotted ghost stays visible to all defenders this long (s)
     ghostSenseRadius: 1.05,    // any defender senses (reveals) a ghost passing this close (tiles)
     escalationStart: 45,
     escalationEvery: 30,
     escalationHealth: 0.15,
-    // late-game pressure (never announced): from lateStart, every lateEvery seconds undead get a bit
+    // Untimed mode pressure: from lateStart, every lateEvery seconds undead get a bit
     // tougher, faster and hit bunkers harder, so a match always ends — there is no time limit.
     lateStart: 240,
     lateJitter: 60,           // each match starts the late pressure up to ±this many seconds from lateStart
@@ -30,9 +32,11 @@ export const DEFAULT_CONFIG = {
     lateHealth: 0.15,
     lateSpeed: 0.04,
     lateBunkerDmg: 0.2,
-    timeLimit: 0,             // 0 = no time limit (dev option)
+    frenzyDuration: 60,
+    frenzyStacks: 11,
+    timeLimit: 300,             // 0 = no time limit (dev option)
     duplicateCostIncrease: 0.15,
-    buildSpotsPerSide: 18,
+    buildSpotsPerSide: 10,
     sellRefund: 0.70,
     gameSpeed: 1,
     aiDecisionSlow: 4.2,      // CPU seconds between decisions at the lowest strength…
@@ -45,8 +49,18 @@ export const DEFAULT_CONFIG = {
     aiOffensiveGapRand: 110,  // …plus up to this many more (random)
     tileSpeed: 1.15,          // tiles per second at speed 1.0
     wavesOn: true,            // automatic undead waves attack both bunkers
-    waveStart: 6,             // first wave (s)
-    waveEvery: 15,            // seconds between waves
+    waveStart: 6,             // base start from arena tuning (s)
+    setupGrace: 5,            // extra opening preparation time (s)
+    waveEvery: 15,            // initial gap in seconds
+    waveMinInterval: 7,
+    waveBudgetMult: 0.7,
+    neutralDamageMult: 0.6,   // includes bosses, summons and splits
+    neutralFrenzyMult: 0.5,
+    paidDamageMult: 1.8,
+    paidRampStart: 90,       // paid attacks scale as permanent defences accumulate
+    paidRampDuration: 180,
+    paidHealthBonus: 1,
+    paidSpeedBonus: 0.5,
     waveSize: 3,              // wave size at the start (skeleton = 1)
     waveGrowthPerMin: 1.5,    // extra wave size per minute
   },
@@ -58,7 +72,7 @@ export const DEFAULT_CONFIG = {
     gargoyle:  { name: 'Stone Gargoyle',    health: 4,  speed: 0.7, bunkerDamage: 3,  cost: 40,  killReward: 4,  income: 4,  size: 1.1, shieldHits: 3, unlocked: false },
     ghost:     { name: 'Ghost',             health: 3,  speed: 1.0, bunkerDamage: 3,  cost: 50,  killReward: 5,  income: 5,  size: 1.0, invisible: true, unlocked: false },   // countered by: Sniper L2, Drone L2, bunker searchlight, explosions, Flare
     mummy:     { name: 'Mummy',             health: 6,  speed: 0.7, bunkerDamage: 5,  cost: 60,  killReward: 6,  income: 6,  size: 1.1, regen: 1, unlocked: false },
-    golem:     { name: 'Iron Golem',        health: 8,  speed: 0.6, bunkerDamage: 6,  cost: 75,  killReward: 8,  income: 7,  size: 1.35, armoured: true, unlocked: false },
+    golem:     { name: 'Iron Golem',        health: 8,  speed: 0.6, bunkerDamage: 6,  cost: 125,  killReward: 8,  income: 7,  size: 1.35, armoured: true, unlocked: false },
     horseman:  { name: 'Headless Horseman', health: 12, speed: 1.3, bunkerDamage: 8,  cost: 100, killReward: 10, income: 8,  size: 1.3, splitType: 'rider', splitCount: 1, splitHealth: 4, unlocked: false },
     dragon:    { name: 'Bone Dragon',       health: 40, speed: 0.4, bunkerDamage: 20, cost: 200, killReward: 25, income: 10, size: 2.0, splitType: 'gargoyle', splitCount: 4, splitHealth: 4, flying: true, unlocked: false },
     // spawned only by splits
@@ -136,7 +150,12 @@ export const DEFAULT_CONFIG = {
   },
 };
 
-export const STARTER_UNLOCKS = ['skeleton', 'zombie', 'bats', 'rifleman', 'samurai', 'grenadier', 'vigor', 'warcry'];
+export const DECK_SIZE = 12;
+export const STARTER_UNLOCKS = [
+  'skeleton', 'zombie', 'bats', 'pumpkin', 'gargoyle',
+  'rifleman', 'samurai', 'grenadier', 'sniper',
+  'vigor', 'warcry', 'fog',
+];
 
 // One new card per level (about every 1–2 matches).
 export const UNLOCK_ORDER = [
@@ -193,7 +212,7 @@ export function resetConfig() {
 export const MACHINES = ['tank', 'missile', 'mgnest', 'drone'];
 
 // Developer menu (gear button). Off for players; values saved in public/tuning.json still apply.
-export const DEV_MENU_ENABLED = false;
+export const DEV_MENU_ENABLED = !!import.meta.env?.DEV && new URLSearchParams(location.search).get("dev") === "1";
 
 // Special attackers that march on BOTH bunkers at set times (same lane each side).
 // Smaller threats before the Bone Dragon, bigger ones after; then it keeps cycling.
@@ -218,3 +237,20 @@ export const BUNKER_LEVELS = [
   { hp: 45, turret: { damage: 2,   range: 4.8, fireRate: 1.8 }, reveal: 6, price: 500 },
   { hp: 60, turret: { damage: 3,   range: 5.4, fireRate: 2.2, heavy: true }, reveal: 7, price: 800 },
 ];
+
+// Optional equipment stacks with existing bunker levels. Prices are per rank.
+export const BUNKER_GEAR = {
+  armor: [90, 170, 260],
+  rifle: [140, 230, 350],
+  light: [100, 200, 300],
+};
+
+export function bunkerStats(level = 1, gear = {}) {
+  const base = BUNKER_LEVELS[level - 1] || BUNKER_LEVELS[0];
+  const { armor = 0, rifle = 0, light = 0 } = gear;
+  const hp = Math.round(CONFIG.global.bunkerHealth + base.hp + armor * 10);
+  const gun = base.turret || (rifle ? {damage: 0.75, range: 3.8, fireRate: 1.25} : null);
+  const turret = gun && {...gun, damage: gun.damage + rifle * 0.5};
+  const reveal = light ? Math.max(2.5, base.reveal) + light * 0.75 : base.reveal;
+  return { bunkerHp: hp, bunkerMax: hp, turret, reveal, piercesFog: light >= 2 };
+}

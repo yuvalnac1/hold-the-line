@@ -106,10 +106,11 @@ function skyTexture(stops = THEME.sky) {
 }
 
 export class Stage {
-  constructor(canvas) {
+  constructor(canvas, quality = 2) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    r.shadowMap.enabled = true;
+    this.quality = [0, 1, 2].includes(quality) ? quality : 2;
+    this.actorBatches = new Map();
+    r.shadowMap.enabled = this.quality > 0;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.35;
@@ -141,29 +142,66 @@ export class Stage {
 
     // post
     const size = new THREE.Vector2(); r.getDrawingBufferSize(size);
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    // WebGL2 float target and MSAA support depend on the GPU and browser.
+    const gl = r.getContext();
+    this.hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, this.hdr ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES);
+    const samples = Math.max(0, ...Array.from(counts || []).filter(n => n <= 4));
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
+      type: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples,
+    });
     this.composer = new EffectComposer(r, rt);
     this.composer.addPass(new RenderPass(scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.75, 0.55, 0.86);
-    this.composer.addPass(this.bloom);
+    if (this.hdr) this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
+  // Only static scenery is present when this runs. Gates and bunkers animate independently.
+  batchScenery() {
+    this.world.updateMatrixWorld(true);
+    const groups = new Map();
+    this.world.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || o.material.transparent || o.userData.own) return;
+      const key = [o.geometry.id, o.material.id, o.castShadow, o.receiveShadow].join('/');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(o);
+    });
+    for (const meshes of groups.values()) {
+      if (meshes.length < 3) continue;
+      const first = meshes[0];
+      const batch = new THREE.InstancedMesh(first.geometry, first.material, meshes.length);
+      batch.castShadow = first.castShadow;
+      batch.receiveShadow = first.receiveShadow;
+      meshes.forEach((o, i) => { batch.setMatrixAt(i, o.matrixWorld); o.removeFromParent(); });
+      this.world.add(batch);
+    }
+  }
+
+  setQuality(quality) {
+    if (![0, 1, 2].includes(quality) || this.quality === quality) return;
+    this.quality = quality;
+    this.renderer.shadowMap.enabled = quality > 0;
+    this.resize();
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
+    const ratio = Math.min(devicePixelRatio, [0.85, 1, 1.5][this.quality],
+      Math.sqrt([950000, 1500000, 3000000][this.quality] / (w * h)));
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    this.composer.setSize(w, h);
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.composer.setSize(this.quality === 2 ? w : 1, this.quality === 2 ? h : 1);
     const cam = this.camera;
     cam.aspect = w / h;
     // fit the arena (plus a margin) into view with a ~56° tilt; leave room for HUD top/bottom
     const tilt = THREE.MathUtils.degToRad(56);
     const vfov = THREE.MathUtils.degToRad(cam.fov);
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect);
-    const needW = W + 3.2, needD = H + 2;
+    const needW = W + 0.9, needD = H + 1;
     const dW = (needW / 2) / Math.tan(hfov / 2) + 2;
     const dH = (needD * Math.sin(tilt) / 2) / Math.tan(vfov / 2) * 1.25 + 2;
     const dist = Math.max(dW, dH);
@@ -171,10 +209,65 @@ export class Stage {
     cam.position.copy(this.camBase);
     cam.lookAt(this.camTarget);
     cam.updateProjectionMatrix();
-    this.pointScale = h * Math.min(window.devicePixelRatio, 1.5) / (2 * Math.tan(vfov / 2));
+    this.pointScale = h * ratio / (2 * Math.tan(vfov / 2));
   }
 
   addShake(a) { this.shake = Math.min(0.6, this.shake + a); }
+
+  // Reuse one draw call per repeated body part at all quality levels. Keep the
+  // original scene graph for animation, targeting and transparent effects.
+  renderActors(dt) {
+    const groups = new Map();
+    const collect = mesh => {
+      if (!mesh.isMesh || mesh.isInstancedMesh || !mesh.material.isMeshStandardMaterial ||
+          mesh.material.transparent || mesh.layers.mask !== 1 || mesh.matrixWorld.determinant() <= 0) return;
+      const key = [mesh.geometry.id, mesh.material.id, mesh.castShadow, mesh.receiveShadow].join('/');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(mesh);
+    };
+    for (const root of this.scene.children) {
+      if (!root.userData.actor) continue;
+      root.updateMatrixWorld(true);
+      root.traverseVisible(collect);
+    }
+    for (const [key, batch] of this.actorBatches) {
+      const count = groups.get(key)?.length || 0;
+      if (count && count <= batch.instanceMatrix.count) {
+        batch.visible = count >= 3;
+        continue;
+      }
+      batch.removeFromParent();
+      batch.dispose();
+      this.actorBatches.delete(key);
+    }
+    const hidden = [];
+    for (const [key, parts] of groups) {
+      if (parts.length < 3) continue;
+      let batch = this.actorBatches.get(key);
+      if (!batch) {
+        const first = parts[0];
+        batch = new THREE.InstancedMesh(first.geometry, first.material, THREE.MathUtils.ceilPowerOfTwo(parts.length));
+        batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        batch.castShadow = first.castShadow;
+        batch.receiveShadow = first.receiveShadow;
+        batch.frustumCulled = false;
+        this.actorBatches.set(key, batch);
+        this.scene.add(batch);
+      }
+      batch.count = parts.length;
+      parts.forEach((part, i) => {
+        batch.setMatrixAt(i, part.matrixWorld);
+        part.layers.mask = 0;
+        hidden.push(part);
+      });
+      batch.instanceMatrix.needsUpdate = true;
+    }
+    try {
+      if (this.quality === 2) this.composer.render(dt);
+      else this.renderer.render(this.scene, this.camera);
+    }
+    finally { for (const part of hidden) part.layers.mask = 1; }
+  }
 
   render(dt) {
     const cam = this.camera;
@@ -186,7 +279,7 @@ export class Stage {
     this.time = (this.time || 0) + dt;
     for (const u of this.animUniforms) u.value = this.time;
     if (this.fogPlanes) for (const f of this.fogPlanes) { f.material.map.offset.x = (this.time * f.userData.sp) % 1; f.position.y = f.userData.y + Math.sin(this.time * 0.3 + f.userData.ph) * 0.05; }
-    this.composer.render(dt);
+    this.renderActors(dt);
   }
 
   // ---------- ground ----------
@@ -210,6 +303,7 @@ export class Stage {
     this.buildBlocked();
     this.buildPathDressing();
     this.buildGraveyard();
+    this.batchScenery();
     this.buildGates();
     this.buildBunkers();
     this.buildFog();
@@ -647,7 +741,17 @@ export class Stage {
       g.position.copy(toWorld(b.x, b.y)); g.position.y = terrainHeight(b.x, b.y);
       g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       this.world.add(g);
-      this.bunkers.push({ group: g, body, cracks, flag, light, side, x: b.x, y: b.y, turret, turretHead: head });
+      // Display the illuminated part of the lane only while fog is active.
+      const lightEdge = new THREE.Mesh(
+        new THREE.RingGeometry(0.99, 1, 64, 1, side ? Math.PI / 2 : -Math.PI / 2, Math.PI),
+        new THREE.MeshBasicMaterial({color:0xffed9c, transparent:true, opacity:0.6, depthWrite:false})
+      );
+      lightEdge.rotation.x = -Math.PI / 2;
+      lightEdge.position.y = 0.1;
+      lightEdge.userData.own = true;
+      lightEdge.visible = false;
+      g.add(lightEdge);
+      this.bunkers.push({ group: g, body, cracks, flag, light, lightEdge, side, x: b.x, y: b.y, turret, turretHead: head });
     }
   }
 
@@ -658,7 +762,7 @@ export class Stage {
     tex.wrapS = THREE.RepeatWrapping;
     for (let k = 0; k < 7; k++) {
       const t = tex.clone(); t.needsUpdate = true; t.wrapS = THREE.RepeatWrapping; t.repeat.set(1.5, 1);
-      const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: k < 4 ? 0.16 : 0.07, depthWrite: false, color: THEME.fogTint, fog: false });
+      const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: k < 4 ? 0.095 : 0.04, depthWrite: false, color: THEME.fogTint, fog: false });
       const inGrave = k < 4;
       const p = new THREE.Mesh(new THREE.PlaneGeometry(inGrave ? 7.5 : 18, inGrave ? 6 : 8), m);
       p.rotation.x = -Math.PI / 2;

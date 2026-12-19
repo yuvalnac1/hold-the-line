@@ -1,23 +1,18 @@
 // Player progress saved in localStorage: coins, owned cards, card levels, rank (XP), hand.
 // Cards are bought and upgraded in the shop with coins earned from battles.
-import { STARTER_UNLOCKS, UNLOCK_ORDER, CONFIG, DEFAULT_CONFIG, cardKind, ALL_CARDS, BUNKER_LEVELS } from './config.js';
+import { DECK_SIZE, STARTER_UNLOCKS, UNLOCK_ORDER, CONFIG, DEFAULT_CONFIG, cardKind, ALL_CARDS, BUNKER_LEVELS, BUNKER_GEAR } from './config.js';
 import { ARENAS } from './arena.js';
 
 const KEY = 'holdTheLine.progress.v1';
 export const XP_PER_LEVEL = 100;
 export const MAX_CARD_LEVEL = 5;
-export const HAND_ATTACK = 4;   // undead slots
-export const HAND_DEFENCE = 4;  // defender slots
-export const HAND_MAGIC = 3;    // magic (spell) slots
 export const GROUPS = ['attack', 'defence', 'magic'];
-export const GROUP_SIZE = { attack: HAND_ATTACK, defence: HAND_DEFENCE, magic: HAND_MAGIC };
-
 function fresh() {
   return {
     xp: 0, level: 1, matches: 0, wins: 0, streak: 0, coins: 0,
-    owned: STARTER_UNLOCKS.slice(), cardLevels: {}, bunkerLevel: 1, arena: 'graveyard', name: 'Commander', avatar: 'rifleman',
+    owned: STARTER_UNLOCKS.slice(), cardLevels: {}, bunkerLevel: 1, bunkerGear: {armor:0, rifle:0, light:0}, arena: 'graveyard', name: 'Commander', team: 'Iron Guard', avatar: 'rifleman',
     bestStreak: 0, totalDamage: 0, totalKills: 0, tutorialDone: false, startCoinsGiven: false,
-    hand: STARTER_UNLOCKS.slice(), difficulty: 'medium', firstMatchDone: false, log: [], muted: false,
+    hand: STARTER_UNLOCKS.slice(), difficulty: 'medium', firstMatchDone: false, log: [], graphics: 2, muted: false,
   };
 }
 
@@ -91,11 +86,18 @@ export const cardBonusText = id => {
 };
 
 // ---------- bunker ----------
-export const bunkerUpgradePrice = () => BUNKER_LEVELS[progress.bunkerLevel]?.price ?? null;
-export function upgradeBunker() {
-  const price = bunkerUpgradePrice();
-  if (price == null || progress.coins < price) return false;
-  progress.coins -= price; progress.bunkerLevel++; save(); return true;
+export function bunkerUpgradePrice(key = 'base') {
+  if (key === 'base') return BUNKER_LEVELS[progress.bunkerLevel]?.price ?? null;
+  return BUNKER_GEAR[key]?.[progress.bunkerGear[key]] ?? null;
+}
+export function upgradeBunker(key = 'base') {
+  const price = bunkerUpgradePrice(key);
+  if (!Number.isFinite(price) || progress.coins < price) return false;
+  progress.coins -= price;
+  if (key === 'base') progress.bunkerLevel++;
+  else progress.bunkerGear[key]++;
+  save();
+  return true;
 }
 
 // ---------- arenas (unlock by rank) ----------
@@ -129,7 +131,7 @@ export function aiCardLevels(skill) {
 
 // ---------- after a match ----------
 // returns { xpGained, levelsGained, coins, breakdown }
-export function awardMatch(won, stats) {
+export function awardMatch(won, stats, draw = false) {
   const xpGained = (won ? 120 : 70) + Math.min(30, Math.round(stats.damageDealt / 3));
   const breakdown = [
     [won ? 'Victory' : 'Battle fought', won ? 100 : 40],
@@ -141,7 +143,8 @@ export function awardMatch(won, stats) {
   progress.xp += xpGained;
   progress.matches++;
   if (won) progress.wins++;
-  progress.streak = won ? Math.max(1, progress.streak + 1) : Math.min(-1, progress.streak - 1);
+  if (draw) progress.draws = (progress.draws || 0) + 1;
+  else progress.streak = won ? Math.max(1, progress.streak + 1) : Math.min(-1, progress.streak - 1);
   progress.bestStreak = Math.max(progress.bestStreak, progress.streak);
   progress.totalDamage += Math.round(stats.damageDealt); progress.totalKills += stats.kills;
   const arenasBefore = ARENAS.filter(arenaUnlocked).length;
@@ -161,18 +164,14 @@ export function logMatch(entry) {
   progress.log = progress.log.slice(0, 50);
   save();
 }
-// Hand = up to 4 attack (undead) + 4 defence + 3 magic cards, all owned.
+// Apply the total limit before sorting so a user's last category is never displaced.
 export function validHand(hand) {
-  const un = unlockedCards();
-  const h = [...new Set((hand || []).filter(c => un.includes(c) && cardKind(c)))];
-  return GROUPS.flatMap(g => h.filter(c => cardGroup(c) === g).slice(0, GROUP_SIZE[g]));
+  const owned = new Set(unlockedCards());
+  const cards = [...new Set(hand || [])].filter(id => owned.has(id)).slice(0, DECK_SIZE);
+  return GROUPS.flatMap(group => cards.filter(id => cardGroup(id) === group));
 }
-// Fill empty slots with owned cards so a match never starts short-handed.
+
+// Older saves can be short. Keep every valid choice, then fill from the starter set.
 export function fillHand(hand) {
-  const h = validHand(hand);
-  for (const c of unlockedCards()) {
-    if (h.includes(c)) continue;
-    if (h.filter(x => cardGroup(x) === cardGroup(c)).length < GROUP_SIZE[cardGroup(c)]) h.push(c);
-  }
-  return validHand(h);
+  return validHand([...(hand || []), ...STARTER_UNLOCKS, ...unlockedCards()]);
 }

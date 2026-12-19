@@ -168,7 +168,7 @@ export class Effects {
     }
     for (let k = 0; k < n * 0.7; k++) {
       const a = Math.random() * 6.28, sp = Math.random() * 1.2 * r;
-      this.smoke.spawn({ x: p.x, y: p.y + 0.3, z: p.z, vx: Math.cos(a) * sp, vy: 0.6 + Math.random() * 0.8, vz: Math.sin(a) * sp, life: 1 + Math.random() * 0.8, size: 0.6 * r, size1: 1.6 * r, r: 0.22, g: 0.2, b: 0.22, a: 0.75, a1: 0, drag: 0.3 });
+      this.smoke.spawn({ x: p.x, y: p.y + 0.3, z: p.z, vx: Math.cos(a) * sp, vy: 0.6 + Math.random() * 0.8, vz: Math.sin(a) * sp, life: 1 + Math.random() * 0.8, size: 0.6 * r, size1: 1.2 * r, r: 0.22, g: 0.2, b: 0.22, a: 0.48, a1: 0, drag: 0.3 });
     }
     for (let k = 0; k < (big ? 10 : 5); k++) this.chunk(p, 0x4a3b2c, 3 * r);
     this.ring(p, 0.2, r * 1.4, 0xffb060, 0.35);
@@ -205,7 +205,8 @@ export class Effects {
     for (let k = 0; k < n; k++) this.glow.spawn({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 4, vy: Math.random() * 3, vz: (Math.random() - 0.5) * 4, life: 0.25, size: 0.08, size1: 0, r: color[0], g: color[1], b: color[2], a: 1, grav: 6 });
   }
   dust(p, color = [0.55, 0.5, 0.45], n = 10, s = 1) {
-    for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, sp = Math.random() * 1.5 * s; this.smoke.spawn({ x: p.x, y: p.y + 0.2, z: p.z, vx: Math.cos(a) * sp, vy: Math.random() * 0.8, vz: Math.sin(a) * sp, life: 0.9 + Math.random() * 0.5, size: 0.3 * s, size1: 0.9 * s, r: color[0], g: color[1], b: color[2], a: 0.7, a1: 0, drag: 0.2 }); }
+    n = Math.ceil(n * 0.55);
+    for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, sp = Math.random() * 1.5 * s; this.smoke.spawn({ x: p.x, y: p.y + 0.2, z: p.z, vx: Math.cos(a) * sp, vy: Math.random() * 0.8, vz: Math.sin(a) * sp, life: 0.55 + Math.random() * 0.35, size: 0.3 * s, size1: 0.9 * s, r: color[0], g: color[1], b: color[2], a: 0.46, a1: 0, drag: 0.2 }); }
   }
   electric(p, n = 3) {
     for (let k = 0; k < n; k++) this.glow.spawn({ x: p.x + (Math.random() - 0.5) * 0.6, y: p.y + Math.random() * 0.8, z: p.z + (Math.random() - 0.5) * 0.6, life: 0.12, size: 0.18, size1: 0.02, r: 0.6, g: 1.4, b: 2.4, a: 1 });

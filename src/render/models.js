@@ -427,6 +427,11 @@ function baseDisc(parent, team, level) {
   const top = add(parent, G.cyl(0.39, 0.39, 0.03, 28), mat(TEAM_COLORS[team], { emissive: TEAM_COLORS[team], ei: 0.15, rough: 0.6 }), [0, 0.09, 0]);
   top.castShadow = false;
 }
+function teamCloth(team) {
+  const color = team === 0 ? 0x1162ff : 0xf41628;
+  return mat(color, { rough: 0.68, emissive: color, ei: 0.32 });
+}
+
 function soldier(parent, team, o = {}) {
   const uni = mat(o.uniform ?? C.olive), dark = mat(o.dark ?? C.oliveDark), skin = mat(C.skin), boot = mat(C.boot);
   const root = group(parent, [0, 0.1, 0]);
@@ -445,9 +450,9 @@ function soldier(parent, team, o = {}) {
   for (const sx of [-1, 1]) add(head, G.sphere(0.022, 8, 6), mat(0x1a1410), [sx * 0.055, 0.0, 0.145]);
   add(head, G.box(0.06, 0.012, 0.01), mat(0x8a4f3a), [0, -0.065, 0.15]);
   if (o.hat === 'helmet' || !o.hat) {
-    add(head, G.sphere(0.18, 18, 10), mat(o.helmet ?? 0x4b5a2c, { rough: 0.55 }), [0, 0.04, -0.005], 0, [1, 0.72, 1.04]);
-    add(head, G.torus(0.175, 0.02, 6, 22), mat(o.helmet ?? 0x4b5a2c), [0, 0.02, 0], [Math.PI / 2, 0, 0]);
-    add(head, G.box(0.36, 0.025, 0.04), mat(TEAM_COLORS[team], { emissive: TEAM_COLORS[team], ei: 0.5 }), [0, 0.08, 0], [0, 0, 0], [0.01, 1, 1]);
+    add(head, G.sphere(0.18, 18, 10), teamCloth(team), [0, 0.04, -0.005], 0, [1, 0.72, 1.04]);
+    add(head, G.torus(0.175, 0.02, 6, 22), mat(0x222533), [0, 0.02, 0], [Math.PI / 2, 0, 0]);
+
   }
   return { root, torso, head, armL, armR, legs };
 }
@@ -476,7 +481,7 @@ function sniperModel(team, level) {
   const s = soldier(turret, team, { hat: 'hood' });
   const gh = mat(0x4a5e2e, { rough: 1, flat: true }), gh2 = mat(0x6b7a3a, { rough: 1, flat: true });
   for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; add(s.head, G.dodeca(0.07), k % 2 ? gh : gh2, [Math.cos(a) * 0.14, 0.08 + Math.sin(k) * 0.03, Math.sin(a) * 0.14]); }
-  add(s.head, G.dodeca(0.12), gh, [0, 0.14, -0.02]);
+  add(s.head, G.dodeca(0.15), teamCloth(team), [0, 0.14, -0.02]);
   for (let k = 0; k < 6; k++) add(s.torso, G.dodeca(0.08), k % 2 ? gh : gh2, [(k % 3 - 1) * 0.12, 0.2 - Math.floor(k / 3) * 0.14, -0.08]);
   if (level >= 1) add(s.head, G.rbox(0.16, 0.05, 0.05, 0.02), glow(0xff5533, 2), [0, 0.02, 0.16]);
   s.armR.rotation.x = -1.45; s.armL.rotation.set(-1.45, 0, 0.45);
@@ -486,11 +491,11 @@ function sniperModel(team, level) {
 function samuraiModel(team, level) {
   const root = new THREE.Group(); baseDisc(root, team, level);
   const turret = group(root);
-  const s = soldier(turret, team, { uniform: 0xa32020, dark: 0x2a1a1a, hat: 'none' });
-  const lac = mat(0xb02525, { rough: 0.35, metal: 0.2 }), trim = mat(C.gold, { metal: 0.8, rough: 0.3 });
+  const s = soldier(turret, team, { uniform: 0x342c3a, dark: 0x2a1a1a, hat: 'none' });
+  const lac = teamCloth(team), trim = mat(C.gold, { metal: 0.8, rough: 0.3 });
   for (const sx of [-1, 1]) add(s.torso, G.rbox(0.13, 0.08, 0.2, 0.02), lac, [sx * 0.2, 0.22, 0], [0, 0, sx * -0.4]);
   for (let i = 0; i < 3; i++) add(s.torso, G.box(0.3, 0.03, 0.205), i % 2 ? trim : lac, [0, -0.08 - i * 0.04, 0]);
-  add(s.head, G.sphere(0.18, 18, 10), mat(0x1c1c22, { metal: 0.5, rough: 0.3 }), [0, 0.04, 0], 0, [1.05, 0.7, 1.05]);
+  add(s.head, G.sphere(0.18, 18, 10), teamCloth(team), [0, 0.04, 0], 0, [1.05, 0.7, 1.05]);
   add(s.head, G.cyl(0.24, 0.26, 0.03, 20), mat(0x1c1c22, { metal: 0.5, rough: 0.3 }), [0, -0.0, -0.02], [0.15, 0, 0]);
   add(s.head, G.torus(0.09, 0.015, 6, 16, Math.PI), trim, [0, 0.16, 0.12], [0, 0, 0]);
   const blade = mat(0xe8f0ff, { metal: 1, rough: 0.15, emissive: level === 2 ? 0x2a8cff : 0x000000, ei: level === 2 ? 0.35 : 0 });
@@ -565,7 +570,8 @@ function missileModel(team, level) {
   const pod = group(turret, [0, 0.3, 0]);
   pod.rotation.x = -0.35;
   add(pod, G.rbox(0.5, 0.28, 0.46, 0.04), mat(C.olive, { rough: 0.5 }), [0, 0, 0]);
-  const tipM = mat(0xd63a2a, { rough: 0.4 });
+  add(pod, G.rbox(0.51, 0.29, 0.15, 0.03), teamCloth(team));
+  const tipM = teamCloth(team);
   const n = level >= 1 ? 8 : 4;
   for (let k = 0; k < n; k++) {
     const cx = level >= 1 ? -0.18 + (k % 4) * 0.12 : -0.09 + (k % 2) * 0.18;
@@ -590,7 +596,7 @@ function tankModel(team, level) {
   add(hull, G.rbox(0.48, 0.16, 0.72, 0.05), tm, [0, 0.26, 0]);
   add(hull, G.rbox(0.4, 0.06, 0.2, 0.03), tm, [0, 0.3, 0.32], [0.5, 0, 0]);
   const turret = group(hull, [0, 0.36, -0.04]);
-  add(turret, G.rbox(0.36, 0.16, 0.38, 0.07), tm, [0, 0.06, 0]);
+  add(turret, G.rbox(0.36, 0.16, 0.38, 0.07), teamCloth(team), [0, 0.06, 0]);
   add(turret, G.cyl(0.06, 0.06, 0.06, 12), dark, [0.1, 0.17, -0.06]);
   const star = new THREE.Shape();
   for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2 - Math.PI / 2; const r = k % 2 ? 0.03 : 0.07; k ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
@@ -612,7 +618,7 @@ export function droneModel(team) {
   const root = new THREE.Group();
   const body = group(root);
   const dm = mat(0x30343a, { metal: 0.6, rough: 0.35 });
-  add(body, G.rbox(0.2, 0.07, 0.2, 0.03), dm);
+  add(body, G.rbox(0.2, 0.07, 0.2, 0.03), teamCloth(team));
   add(body, G.sphere(0.04, 10, 8), glow(0xff3333, 2.5), [0, -0.04, 0.08]);
   const rotors = [];
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
@@ -630,8 +636,8 @@ function droneOpModel(team, level) {
   const root = new THREE.Group(); baseDisc(root, team, level);
   const turret = group(root);
   const s = soldier(turret, team, { hat: 'cap' });
-  add(s.head, new THREE.SphereGeometry(0.17, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x2f3a22), [0, 0.03, 0]);
-  add(s.head, G.box(0.2, 0.02, 0.1), mat(0x2f3a22), [0, 0.04, 0.16]);
+  add(s.head, new THREE.SphereGeometry(0.17, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), teamCloth(team), [0, 0.03, 0]);
+  add(s.head, G.box(0.2, 0.02, 0.1), teamCloth(team), [0, 0.04, 0.16]);
   add(s.head, G.torus(0.17, 0.02, 6, 20, Math.PI), mat(0x222222), [0, 0.04, 0], [0, 0, 0]);
   s.armR.rotation.x = -1.0; s.armL.rotation.set(-1.0, 0, 0.3);
   const tab = group(s.torso, [0, 0.1, 0.2]);
@@ -646,8 +652,8 @@ function commanderModel(team, level) {
   const turret = group(root);
   const s = soldier(turret, team, { uniform: 0x3d4a2a, dark: 0x2a3020, hat: 'cap' });
   const gold = mat(C.gold, { metal: 0.85, rough: 0.25 });
-  add(s.head, G.cyl(0.17, 0.15, 0.1, 18), mat(0x2f3a22), [0, 0.14, -0.01]);
-  add(s.head, G.cyl(0.2, 0.2, 0.02, 18), mat(0x2f3a22), [0, 0.1, 0.03]);
+  add(s.head, G.cyl(0.17, 0.15, 0.1, 18), teamCloth(team), [0, 0.14, -0.01]);
+  add(s.head, G.cyl(0.2, 0.2, 0.02, 18), teamCloth(team), [0, 0.1, 0.03]);
   add(s.head, G.box(0.18, 0.02, 0.12), mat(0x111111), [0, 0.09, 0.13]);
   add(s.head, G.sphere(0.03, 8, 6), gold, [0, 0.15, 0.16]);
   for (const sx of [-1, 1]) add(s.torso, G.rbox(0.1, 0.03, 0.12, 0.01), gold, [sx * 0.15, 0.22, 0]);
@@ -721,8 +727,37 @@ function lich() {
 export const UNDEAD_MODELS = { skeleton, zombie, bats: bat, pumpkin, gargoyle, ghost, mummy, golem, horseman, dragon, imp, rider, abom, lich };
 export const DEFENDER_MODELS = { rifleman: riflemanModel, sniper: sniperModel, samurai: samuraiModel, flamethrower: flameModel, grenadier: grenadierModel, mgnest: mgModel, missile: missileModel, tank: tankModel, drone: droneOpModel, commander: commanderModel };
 
-export function buildUndead(type) {
+// Headbands follow the animated skull. Wider units wear a sash or painted armor.
+function dressUndead(type, parts, team) {
+  let cloth = teamCloth(team);
+  const {body, head, cape} = parts;
+  if (cape) {
+    cape.material = cloth;
+    add(cape.parent, G.cyl(0.17, 0.2, 0.09, 12), cloth, [0, 0.27, 0]);
+  } else if (type === 'golem') {
+    for (const x of [-0.3, 0.3]) add(body, G.rbox(0.2, 0.09, 0.23, 0.035), cloth, [x, 0.35, 0]);
+  } else if (type === 'dragon') {
+    add(body, G.cyl(0.24, 0.24, 0.15, 16), cloth, [0, 0, 0.03], [Math.PI / 2, 0, 0]);
+  } else if (head) {
+    const radius = type === 'zombie' ? 0.198 : type === 'skeleton' ? 0.176 : 0.16;
+    add(head, G.cyl(radius * 0.78, radius, 0.09, 16), cloth, [0, type === 'zombie' ? 0.115 : 0.105, 0]);
+    add(head, G.rbox(0.09, 0.045, 0.23, 0.018), cloth, [-0.055, 0.064, -radius - 0.045], [-0.36, 0.18, 0]);
+  } else if (type === 'ghost') {
+    cloth = cloth.clone();
+    cloth.transparent = true;
+    cloth.depthWrite = false;
+    parts.fadeMats.push(cloth);
+    add(body, G.cyl(0.246, 0.26, 0.1, 20), cloth, [0, 0.24, 0]);
+  } else if (type === 'bats') {
+    add(body, G.cyl(0.1, 0.1, 0.09, 10), cloth, [0, 0, 0], [Math.PI / 2, 0, 0]);
+  } else if (type === 'pumpkin' || type === 'imp') {
+    add(body, G.cyl(0.29, 0.354, 0.12, 20), cloth, [0, 0.16, 0], [0, 0, 0.1], type === 'imp' ? 0.5 : 1);
+  }
+}
+
+export function buildUndead(type, team = null) {
   const m = UNDEAD_MODELS[type]();
+  if (team != null) dressUndead(type, m.parts, team);
   m.root.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
   return m;
 }
