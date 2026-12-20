@@ -47,6 +47,7 @@ class App {
       if (e.target && e.target.tagName === 'INPUT') return;
       const inBattle = this.game && !this.demo && !this.game.over;
       if (e.key === 'Escape') {
+        if (this.ui.cancelSwap) return this.ui.cancelSwap();
         if (this.paused) this.setPaused(false);
         else if (this.ui.armed || this.ui.squad) this.ui.disarm();
         else if (inBattle) this.setPaused(true);

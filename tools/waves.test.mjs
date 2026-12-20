@@ -76,7 +76,7 @@ test('bosses and split units retain automatic scaling through Frenzy', () => {
 test('paid boosts grow gradually, stop at the cap and skip neutral waves and practice', () => {
   const g = new Game();
   assert.equal(g.paidRamp(false),0);
-  g.t = 180;
+  g.t = 112.5;
   assert.equal(g.paidRamp(false),0.5);
   assert.equal(g.paidRamp(true),0);
   g.t = 300;
@@ -115,5 +115,45 @@ test('all troop impacts are whole numbers even with Frenzy and partial shields',
         assert.ok(Number.isInteger(damage) && damage > 0,id);
       }
     }
+  }
+});
+
+test('a busy lane pauses both waves but leaves manual deployments available', () => {
+  const g = new Game({hands:[['skeleton'],[]]});
+  g.t = 145;
+  g.pendingLane = 0;
+  for (let i=0;i<5;i++) g.spawnUnit('skeleton',1,0);
+  assert.ok(!g.waveCrowded(1));
+  g.updateWaves(1/60);
+  assert.equal(g.waveNo,0);
+  assert.ok(g.sendUndead(0,'skeleton',0));
+  assert.equal(g.units.length,6);
+  g.units.length = 0;
+  g.updateWaves(0.5);
+  assert.equal(g.waveNo,1);
+  assert.ok(g.units.every(u=>u.lane === 0 && u.neutral));
+  assert.equal(g.units.filter(u=>u.side===0).length,g.units.filter(u=>u.side===1).length);
+});
+
+test('a sustained crowd skips a wave without a backlog', () => {
+  const g = new Game();
+  g.t = 150;
+  for (let i=0;i<9;i++) g.spawnUnit('skeleton',0,i%3);
+  g.updateWaves(1/60);
+  for (let i=0;i<10;i++) g.updateWaves(0.5);
+  assert.equal(g.pendingLane,null);
+  assert.equal(g.waveNo,0);
+  g.units.length = 0;
+  g.updateWaves(1);
+  assert.equal(g.waveNo,0);
+  g.updateWaves(g.waveTimer);
+  assert.equal(g.waveNo,1);
+});
+
+test('ordinary waves count each bat toward the unit limit', () => {
+  const g = new Game();
+  for (let t=90;t<=300;t++) {
+    const count = g.waveComposition(1,t).reduce((sum,id)=>sum+(CONFIG.undead[id].swarmCount || 1),0);
+    assert.ok(count > 0 && count <= CONFIG.global.waveUnitLimit);
   }
 });

@@ -440,14 +440,6 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
 .shelf .card.locked {filter:none}
 .shelf .locked img {filter:grayscale(.7) brightness(.52)}
 .shelf .lock {bottom:18px; font-size:15px}
-.shelf .card.sel {box-shadow:0 0 0 3px var(--accent),0 0 18px #0008}
-.shelf .sel::after {content:'✓'; position:absolute; right:4px; top:24px; color:#081526; background:var(--accent); border-radius:50%; width:22px; text-align:center; font-weight:900}
-.equipped {--slot:min(6.7vw,calc((var(--row) - 60px)*.8)); width:calc(4 * var(--slot) + 46px)}
-.equipped small {margin-left:8px}
-.collection .equipped .hand-slots {padding:6px; min-height:0; gap:8px; margin:4px 0 0; justify-content:center}
-.collection .equipped .hand-slots :is(.card,.empty) {height:calc(var(--slot)*1.21); width:var(--slot)}
-.collection .equipped .card img {height:100%}
-.equipped :is(.name,.cost,.lvl-badge) {display:none}
 .collection .shelf .shop-item {width:clamp(114px,calc(var(--row)*.75),178px); padding:3px; gap:5px; background:none}
 .collection .shelf .shop-item .card {width:100%; height:calc(var(--row) - 70px)}
 .collection .shop-item .btn.small {min-height:29px; padding:3px; font-size:16px; gap:9px}
@@ -465,8 +457,6 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
 .collection .shelf .shop-item .card img {object-position:50% 14%}
 .collection .shelf .card .cost {left:-5px; top:-5px}
 .collection .shelf .card .cost span {font-size:14px}
-.collection .equipped .card {cursor:pointer}
-.collection .equipped .card:hover {outline:2px solid #ffbd77}
 
 .settings-open {position:fixed; right:66px; bottom:14px; z-index:30; padding:0 16px; height:40px; border:1px solid #ffffff40; border-radius:14px; background:#10162aec; color:white; cursor:pointer; font:17px var(--font)}
 .settings-dialog {background:none; color:white; border:none; padding:14px}
@@ -587,10 +577,6 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
 .deck-count {font-size:.75em; color:#ffd672; margin-left:8px}
 .deck-count.ready {color:#99f4b4}
 .deck-mix {font-weight:900; color:#ffe18b}
-.collection .equipped {--slot:min(6.2vw,calc((var(--row) - 60px)*.8)); width:calc(5 * var(--slot) + 46px)}
-.collection .equipped .hand-slots {height:calc(var(--slot)*1.21 + 16px); color:#bbc7dd; font-weight:800}
-.collection .equipped .hand-slots.dense {display:grid; grid-template-columns:repeat(5,auto); grid-template-rows:repeat(2,1fr); gap:6px 12px}
-.collection .equipped .dense .card {width:calc(var(--slot)*.46); height:calc(var(--slot)*.56); padding:2px; border-radius:7px}
 .home {--portrait:min(6.85vw,14.5vh,148px); --gap:min(.8vw,16px)}
 .hud-bottom .card {width:min(6.35vw,120px)}
 .hud-bottom .group-label {white-space:nowrap; letter-spacing:.035em}
@@ -598,4 +584,81 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
 @media(max-width:1100px) {
   .hud-bottom .card {width:6.1vw}
   .hud-bottom .card .name {font-size:12px}
+}
+
+/* Equal space on both sides keeps the instruction centered as controls change. */
+.tut-panel {
+  display:block; width:min(1120px,96vw); padding:10px clamp(105px,11vw,148px);
+  text-align:center; top:clamp(82px,10vh,110px);
+}
+.tut-panel .tut-step {font:clamp(16px,1.3vw,21px) var(--font); letter-spacing:.07em}
+.tut-panel .tut-text {margin:4px auto 0; line-height:1.24; text-wrap:balance}
+.tut-panel .tut-btns {position:absolute; inset:0 16px; pointer-events:none}
+.tut-panel .tut-btns .btn {white-space:nowrap}
+.tut-panel .tut-text .enemy-goal {color:#ff9898}
+.tut-panel .tut-text .ally-goal {color:#8dcaff}
+.tut-panel.shop-tut {top:auto; bottom:10px; padding-inline:clamp(158px,16vw,205px)}
+.shop-tut .tut-btns .btn.small {font-size:17px; padding:10px}
+#ui:has(.tut-panel) .squad-bar .sq-hint {display:none}
+@media(max-height:700px), (max-width:1100px) {
+  .tut-panel {padding-block:7px}
+  .tut-panel .tut-text {font-size:17px}
+  .tut-panel .tut-btns {inset-inline:10px}
+  .tut-panel.shop-tut {padding-inline:142px}
+}
+
+/* Reserve space for the shop guide even when a longer card name wraps. */
+.shop.collection.with-tut {padding-bottom:10px}
+.shop.with-tut .shop-tut {position:relative; left:auto; bottom:auto; transform:none; flex:none}
+.shop.with-tut .fit {flex:1; min-height:0}
+.shop.with-tut .shop-body {flex:1; min-height:0; container-type:size}
+.shop.with-tut .shelf {--row:min(224px,calc((100cqh - 20px)/3)); flex:none}
+
+/* Both sides of a swap use the same card size, even in a ten-card row. */
+.hand-screen .shelf {
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  padding:0; gap:0; overflow:hidden;
+  --deck-width:min(calc((var(--row) - 58px)*.81),calc(9.6vw - 29px),130px);
+}
+.hand-screen .rack {
+  display:grid; grid-template-columns:30px minmax(0,1fr) 30px;
+  grid-template-rows:30px minmax(0,1fr); height:100%; min-height:0;
+  align-items:center; padding-inline:5px;
+}
+.hand-screen .equipped {background:linear-gradient(120deg,#ffffff0d,#ffffff04); border-right:2px solid #c7d8ff35}
+.hand-screen .reserves {background:#080e2280}
+.hand-screen .rack .pool-label {grid-column:1/-1; font-size:clamp(17px,1.4vw,23px); padding-top:6px}
+.hand-screen .reserves .pool-label {color:#c1cbe5; font:900 15px var(--body); letter-spacing:.07em; text-transform:uppercase}
+.hand-screen .equipped small {margin-left:6px; font-size:14px}
+.hand-screen .rack .browse {grid-row:2; grid-column:1; height:50px; font-size:28px; padding:0}
+.hand-screen .rack .browse:last-child {grid-column:3}
+.hand-screen .shelf .rack :is(.hand-slots,.pool) {
+  grid-column:2; grid-row:2; display:flex; flex-wrap:nowrap; align-items:center; justify-content:safe center;
+  height:100%; min-height:0; min-width:0; gap:15px; margin:0; padding:6px 12px 2px; background:none;
+  overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain; scrollbar-width:thin;
+  scrollbar-color:var(--accent) transparent; border-radius:0; color:#acb9d6; font-weight:800;
+}
+.hand-screen .shelf .card {width:var(--deck-width); height:min(calc(var(--row) - 58px),calc(var(--deck-width)*1.35)); cursor:pointer}
+.hand-screen .shelf .card:hover {transform:translateY(-2px)}
+.hand-screen .shelf .card img {height:calc(100% - 14px); object-fit:cover; border-radius:8px}
+.hand-screen .shelf .card .name {font-size:clamp(12px,1.05vw,17px); padding:12px 4px 1px; overflow-wrap:anywhere}
+.hand-screen .shelf .card[data-id="flamethrower"] .name {font-size:clamp(10px,.85vw,15px)}
+.hand-screen .shelf .card .cost {z-index:2; width:clamp(24px,2vw,32px);height:clamp(24px,2vw,32px)}
+.hand-screen .shelf .lvl-badge {font-size:clamp(10px,.85vw,14px)}
+.hand-screen .cancel-swap {cursor:pointer; color:#fff; border:1px solid #ffffff44; border-radius:10px; background:#374472; font:800 15px var(--body); padding:5px 14px; margin-left:10px}
+.hand-screen .cancel-swap:hover {background:#52659a}
+.hand-screen .card.swap-selected .frame,
+.hand-screen.pick-out .hand-slots .card:is(:hover,:focus-visible) .frame,
+.hand-screen.pick-in .pool .card:not(.locked):is(:hover,:focus-visible) .frame {
+  border-color:#fff6b0; box-shadow:0 0 0 3px #ffbd28,0 0 14px #ffc932ba,inset 0 0 14px #ffae3288;
+}
+@keyframes deck-wiggle {
+  0%,32%,100% {transform:rotate(0)}
+  6%,18% {transform:rotate(-2deg)}
+  12%,24% {transform:rotate(2deg)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .hand-screen.pick-out .hand-slots .card,
+  .hand-screen.pick-in .swap-selected {animation:deck-wiggle 1.45s ease-in-out infinite; transform-origin:50% 70%}
+  .hand-screen.pick-out .hand-slots .card:is(:hover,:focus-visible) {animation:none}
 }

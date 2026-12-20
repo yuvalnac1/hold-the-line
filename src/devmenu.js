@@ -5,6 +5,10 @@ import { BUILD_TILES } from './arena.js';
 
 const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const LABELS = {
+  incomeRampStart: 'Soul boost starts (s)', incomeRampDuration: 'Soul boost ramp (s)',
+  incomeBonus: 'Extra souls per tick at peak', paidDamageBonus: 'Peak paid bunker damage bonus',
+  waveLaneLimit: 'Delay wave at lane count', waveSideLimit: 'Delay wave at side count',
+  waveUnitLimit: 'Maximum units per wave', waveMaxWait: 'Skip blocked wave after (s)',
   waveMinInterval: 'Minimum wave gap (s)', waveBudgetMult: 'Wave size ×',
   neutralDamageMult: 'Automatic bunker damage ×', neutralFrenzyMult: 'Automatic Frenzy boost ×',
   paidDamageMult: 'Paid bunker damage ×', paidRampStart: 'Paid boost starts (s)',

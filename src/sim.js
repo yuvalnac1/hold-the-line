@@ -50,6 +50,8 @@ export class Game {
       incomeMult: mods[i]?.incomeMult ?? 1,
     }));
     this.waveTimer = 0;
+    this.pendingLane = null;
+    this.waveWait = 0;
     this.waveNo = 0;
     this.units = [];
     this.pushLanes = Array.from({ length: 6 }, () => []);
@@ -110,14 +112,17 @@ export class Game {
     return (1 + g.lateSpeed * this.pressure(neutral)) * (1 + g.paidSpeedBonus * this.paidRamp(neutral));
   }
   bunkerDamage(type, neutral = false) {
-    return bunkerHitDamage(type, neutral, 1 + CONFIG.global.lateBunkerDmg * this.pressure(neutral));
+    const g = CONFIG.global;
+    return bunkerHitDamage(type, neutral, (1 + g.lateBunkerDmg * this.pressure(neutral))
+      * (1 + g.paidDamageBonus * this.paidRamp(neutral)));
   }
   incomePerTick(side) {
     const g = CONFIG.global;
     const p = this.players[side];
     let eco = p.eco * g.ecoPerTick;
     if (eco > g.ecoSoftCap) eco = g.ecoSoftCap + (eco - g.ecoSoftCap) * g.ecoOverCap;   // diminishing returns
-    return (g.baseIncome * (1 + g.incomeGrowthPerMin * this.t / 60) + eco) * p.incomeMult;
+    const ramp = this.tutorial ? 0 : Math.max(0, Math.min(1, (this.t - g.incomeRampStart) / Math.max(1, g.incomeRampDuration)));
+    return (g.baseIncome * (1 + g.incomeGrowthPerMin * this.t / 60) + g.incomeBonus * ramp + eco) * p.incomeMult;
   }
 
   // ----- costs -----
@@ -402,23 +407,47 @@ export class Game {
     const {budget, skeletonChance} = this.wavePace(t);
     const pool = [['skeleton', 0], ['zombie', 50], ['bats', 90], ['pumpkin', 130], ['mummy', 170], ['gargoyle', 200]].filter(([, at]) => t >= at).map(([id]) => id);
     const out = [];
-    let left = budget;
-    while (left > 0) {
+    let left = budget, slots = CONFIG.global.waveUnitLimit;
+    while (left > 0 && slots > 0) {
       // mostly skeletons; tougher units become likelier later
-      const id = Math.random() < skeletonChance ? 'skeleton' : pool[Math.floor(Math.random() * pool.length)];
+      let id = Math.random() < skeletonChance ? 'skeleton' : pool[Math.floor(Math.random() * pool.length)];
+      if ((CONFIG.undead[id].swarmCount || 1) > slots) id = 'skeleton';
+      slots -= CONFIG.undead[id].swarmCount || 1;
       out.push(id);
       left -= id === 'bats' ? 3 : id === 'skeleton' || id === 'zombie' ? 1 : 2;
     }
     return out;
   }
+  waveCrowded(lane) {
+    const {waveLaneLimit, waveSideLimit} = CONFIG.global;
+    const total = [0, 0], inLane = [0, 0];
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      if (waveSideLimit > 0 && ++total[u.side] >= waveSideLimit) return true;
+      if (u.lane === lane && waveLaneLimit > 0 && ++inLane[u.side] >= waveLaneLimit) return true;
+    }
+    return false;
+  }
+
   updateWaves(dt) {
     const g = CONFIG.global;
     if (!g.wavesOn || this.tutorial || this.t < g.waveStart + g.setupGrace) return;
     this.waveTimer -= dt;
     if (this.waveTimer > 0) return;
+    // Retry the same lane on both halves. No catch-up bursts after a delay.
+    const lane = this.pendingLane ?? Math.floor(Math.random() * 3);
+    const blocked = this.waveCrowded(lane);
+    if (blocked && this.waveWait < g.waveMaxWait) {
+      this.pendingLane = lane;
+      this.waveTimer = Math.min(0.5, g.waveMaxWait - this.waveWait);
+      this.waveWait += this.waveTimer;
+      return;
+    }
+    this.pendingLane = null;
+    this.waveWait = 0;
     this.waveTimer = this.wavePace(this.t).interval;
+    if (blocked) return;
     this.waveNo++;
-    const lane = Math.floor(Math.random() * 3);
     const comp = this.waveComposition(this.waveNo, this.t);
     for (let side = 0; side < 2; side++) {
       comp.forEach((type, k) => {

@@ -87,6 +87,23 @@ export class AI {
     // ghosts unseen? try to get detection
     const ghostTrouble = g.units.some(u => u.side === this.side && u.invisible && !u.revealed);
 
+    // Keep building as income rises. Respond to a threatened lane even while saving.
+    const targetDefs = Math.min(CONFIG.global.buildSpotsPerSide, 4 + Math.floor((t - 60) / 16));
+    const urgent = th.some((hp, lane) => hp > cov[lane] * 0.65 + 6);
+    const priorityDefence = t >= 60 && (myDefs.length < targetDefs || urgent);
+    if (priorityDefence) {
+      if (this.defend(th, cov, ghostTrouble)) return;
+      if (myDefs.length < targetDefs && me.energy < 100) return;
+    }
+
+    // When the enemy is fortified, save for a larger squad rather than feeding
+    // individual light units into their defences. Only use visible placements.
+    if (t >= 90 && myDefs.length >= targetDefs && !ghostTrouble &&
+        g.occupied[1 - this.side].size >= 6 && (!CONFIG.global.timeLimit || t < CONFIG.global.timeLimit - 12)) {
+      const target = Math.min(CONFIG.global.maxEnergy, CONFIG.global.aiPressureBase + t * CONFIG.global.aiPressurePerSec);
+      if (me.energy < target) return;
+    }
+
     // Once covered, bank enough for a lead attacker and escorts between builds.
     if (this.diff !== 'easy' && t >= 45 && myDefs.length >= 3 &&
         (me.spent.defence >= defShare * totalSpent || g.frenzy() > 0) && !ghostTrouble) {
@@ -101,7 +118,7 @@ export class AI {
       }
     }
     let acted = false;
-    if (wantDefence || myDefs.length < 2) acted = this.defend(th, cov, ghostTrouble);
+    if (!priorityDefence && (wantDefence || myDefs.length < 2)) acted = this.defend(th, cov, ghostTrouble);
     // Let the first neutral patrol demonstrate the lanes before any paid rush.
     if (t < 16 - this.skill * 8) return;
     // Frequent decisions can drain every tick on skeletons before a defender is affordable.

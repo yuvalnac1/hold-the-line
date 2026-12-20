@@ -8,6 +8,9 @@ export const DEFAULT_CONFIG = {
     maxEnergy: 400,
     baseIncome: 6,            // paid every incomeInterval seconds
     incomeInterval: 2,
+    incomeRampStart: 60,
+    incomeRampDuration: 60,
+    incomeBonus: 16,          // extra passive souls per tick at full pace
     incomeGrowthPerMin: 0.05, // +5% per minute
     killRewardMult: 0.75,
     neutralRewardMult: 0.15,
@@ -53,14 +56,19 @@ export const DEFAULT_CONFIG = {
     setupGrace: 5,            // extra opening preparation time (s)
     waveEvery: 15,            // initial gap in seconds
     waveMinInterval: 7,
+    waveLaneLimit: 5,         // delay a mirrored wave if either lane is crowded
+    waveSideLimit: 9,
+    waveUnitLimit: 6,         // count each bat separately
+    waveMaxWait: 5,           // skip a blocked wave instead of queuing it
     waveBudgetMult: 0.7,
     neutralDamageMult: 0.6,   // includes bosses, summons and splits
     neutralFrenzyMult: 0.5,
     paidDamageMult: 1.8,
-    paidRampStart: 90,       // paid attacks scale as permanent defences accumulate
-    paidRampDuration: 180,
-    paidHealthBonus: 1,
-    paidSpeedBonus: 0.5,
+    paidRampStart: 60,       // paid attacks scale as permanent defences accumulate
+    paidRampDuration: 105,
+    paidHealthBonus: 2,
+    paidSpeedBonus: 0.75,
+    paidDamageBonus: 1,
     waveSize: 3,              // wave size at the start (skeleton = 1)
     waveGrowthPerMin: 1.5,    // extra wave size per minute
   },

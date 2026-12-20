@@ -65,3 +65,40 @@ test('kills pay immediately, neutral waves pay less, excess is discarded', () =>
   kill(false);
   assert.equal(p.energy,400);
 });
+
+test('both players gain passive income after setup without attacking or raising the cap', () => {
+  const g = new Game();
+  for (const [time, income] of [[60,6.3],[90,14.45],[120,22.6],[180,22.9]]) {
+    g.t = time;
+    for (const side of [0,1]) assert.ok(Math.abs(g.incomePerTick(side) - income) < 1e-8);
+  }
+  g.players[0].energy = 390;
+  g.update(2);
+  assert.equal(g.players[0].energy,400);
+  g.tutorial = true;
+  assert.ok(g.incomePerTick(0) < 7);
+});
+
+test('only paid attacks gain extra bunker damage before Frenzy', () => {
+  const g = new Game();
+  g.t = 60;
+  const initial = g.bunkerDamage('golem');
+  const automatic = g.bunkerDamage('golem',true);
+  g.t = 165;
+  assert.equal(g.bunkerDamage('golem'),22);
+  assert.ok(g.bunkerDamage('golem') > initial);
+  assert.equal(g.bunkerDamage('golem',true),automatic);
+  assert.equal(g.frenzy(),0);
+});
+
+test('the CPU keeps deploying at midgame even when it has spent most souls on defence', async () => {
+  const {AI} = await import('../src/ai.js');
+  const g = new Game({hands:[[],['rifleman','sniper','skeleton','zombie']]});
+  const ai = new AI(g,1,0.8);
+  for (const {i,j} of BUILD_TILES[1].slice(0,3)) g.placeDefender(1,'rifleman',i,j,true);
+  g.players[1].spent.defence = 300;
+  g.t = 120;
+  ai.think();
+  assert.equal(g.occupied[1].size,4);
+  assert.equal(g.players[1].sent,0);
+});
