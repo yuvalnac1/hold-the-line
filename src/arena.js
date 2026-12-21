@@ -161,3 +161,14 @@ export function setArena(id) {
   return ARENA;
 }
 setArena('graveyard');
+
+// Lock melee guards to the closest path, even where lanes converge.
+export function nearestLane(side, x, y) {
+  const lanes = LANES[side];
+  let best = 0, distance = Infinity;
+  for (let i = 0; i < lanes.length; i++) {
+    const d = distToLane(lanes[i], x, y);
+    if (d < distance) { best = i; distance = d; }
+  }
+  return best;
+}

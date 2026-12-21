@@ -102,10 +102,10 @@ export const DEFAULT_CONFIG = {
       { damage: 4, range: 9, fireRate: 0.4, cost: 50, heavy: true, detect: true, pierce: 1, desc: 'Thermal scope: sees ghosts' },
       { damage: 4, range: 9, fireRate: 0.4, cost: 100, heavy: true, detect: true, pierce: 3, desc: 'Bullets pierce 3 targets' },
     ]},
-    samurai: { name: 'Samurai', role: 'Melee sword', max: 99, machine: false, unlocked: true, levels: [
-      { damage: 2, range: 1.2, fireRate: 1.5, cost: 60, heavy: false, detect: false, hits: 1, whirlwind: false, desc: 'Melee sword' },
-      { damage: 2, range: 1.2, fireRate: 1.5, cost: 40, heavy: false, detect: false, hits: 2, whirlwind: false, desc: 'Double slash: 2 hits per swing' },
-      { damage: 2, range: 1.4, fireRate: 1.5, cost: 90, heavy: true, detect: false, hits: 2, whirlwind: true, desc: 'Whirlwind: hits all around, heavy' },
+    samurai: { name: 'Samurai', role: 'Guards the nearest lane', max: 99, machine: false, unlocked: true, levels: [
+      { damage: 2.5, range: 1.8, fireRate: 1.5, cost: 60, heavy: false, detect: false, hits: 1, whirlwind: false, desc: 'Melee sword' },
+      { damage: 2.5, range: 1.8, fireRate: 1.5, cost: 40, heavy: false, detect: false, hits: 2, whirlwind: false, desc: 'Double slash: 2 hits per swing' },
+      { damage: 2.5, range: 2, fireRate: 1.5, cost: 90, heavy: true, detect: false, hits: 2, whirlwind: true, desc: 'Heavy whirlwind in the guarded lane' },
     ]},
     flamethrower: { name: 'Flamethrower', role: 'Short cone, sets on fire', max: 99, machine: false, unlocked: false, levels: [
       { damage: 1, range: 2, fireRate: 4, cost: 70, heavy: false, detect: false, burnDamage: 1, burnDuration: 3, burningGround: false, desc: 'Cone of fire, burns 1/s for 3 s' },
@@ -261,4 +261,10 @@ export function bunkerStats(level = 1, gear = {}) {
   const turret = gun && {...gun, damage: gun.damage + rifle * 0.5};
   const reveal = light ? Math.max(2.5, base.reveal) + light * 0.75 : base.reveal;
   return { bunkerHp: hp, bunkerMax: hp, turret, reveal, piercesFog: light >= 2 };
+}
+
+// Global buffs are cast with a single drop but affect different halves.
+export function spellSide(id) {
+  const target = CONFIG.sabotage[id].target;
+  return target.startsWith('enemy') || id === 'raise' || id === 'vigor' ? 1 : 0;
 }

@@ -80,10 +80,13 @@ class App {
   }
 
   // first launch: a guided practice round (no CPU, no waves), then the real battle
-  startTutorial() { this.ui.showTutorialIdentity(); }
+  startTutorial() {
+    if (progress.identitySet || progress.tutorialDone || progress.matches) this.startMatch([], {tutorial:true});
+    else this.ui.showTutorialIdentity();
+  }
 
   startMatch(hand, opts = {}) {
-    hand = opts.tutorial ? STARTER_UNLOCKS.slice() : fillHand(hand);
+    hand = opts.tutorial || opts.guidedReplay ? STARTER_UNLOCKS.slice() : fillHand(hand);
     this.ui.clear();
     // a random unlocked arena every battle (the tutorial always uses the first one)
     const arena = opts.tutorial ? ARENAS[0] : randomArena();
@@ -100,14 +103,18 @@ class App {
         { cardLevels: aiCardLevels(skill), bunkerLevel: aiBunkerLevel(skill), incomeMult: 0.78 + 0.4 * skill },
       ],
     });
+    this.game.tutorial = !!opts.tutorial;
+    this.game.guidedReplay = !!opts.guidedReplay;
+    this.game.guided = this.game.guidedReplay || (!opts.tutorial && !progress.firstMatchDone && !progress.matches);
+    this.game.awaitingPlay = this.game.guided;
+    if (this.game.guided) this.game.devEnergy(0, 60);
     this.stage.bunkers.forEach((b, i) => { b.turret.visible = !!this.game.players[i].turret; });
     this.ai = new AI(this.game, 1, skill);
     this.ais = [this.ai];
     this.endShown = false;
     this.ui.showHUD(this.game);
-    this.ui.initHints(false);
+    this.ui.initHints(this.game.guided);
     if (opts.tutorial) {
-      this.game.tutorial = true;
       this.ais = []; this.ai = null;
       this.game.players[0].energy = Math.min(300, CONFIG.global.maxEnergy);
       this.ui.startTutorial(this.game);
@@ -118,7 +125,7 @@ class App {
     this.audio.play('horn');
     this.audio.preloadVoices();
     this.audio.voice(opts.tutorial ? 'tutorial' : 'start');
-    if (!opts.tutorial) this.ui.banner(arena.name);
+
     this.bunkerWarned = false;
   }
 
@@ -143,7 +150,7 @@ class App {
     this.setPaused(false);
     if (g && !this.demo && !g.over) {
       if (g.tutorial) { progress.tutorialDone = true; save(); this.ui.tut?.el?.remove(); (this.ui.tut?.pts || []).forEach(e => e.remove()); this.ui.tut = null; }
-      else {
+      else if (!g.guidedReplay) {
         progress.matches++; progress.streak = Math.min(-1, progress.streak - 1); save();
         logMatch({ t: g.t, winner: 1, reason: 'quit', difficulty: g.difficulty, arena: ARENA.id, date: new Date().toLocaleString() });
       }
@@ -163,7 +170,7 @@ class App {
 
     if (g) {
       const speed = this.demo ? 1 : CONFIG.global.gameSpeed;
-      this.acc += dt * speed;
+      this.acc = g.awaitingPlay ? 0 : this.acc + dt * speed;
       const step = 1 / 60;
       let n = 0;
       while (this.acc >= step && n < 16) {
@@ -181,9 +188,11 @@ class App {
           this.endShown = true;
           this.ui.disarm(); this.ui.hideAimTip(); this.ui.hideCardTip();
           const won = g.winner === 0;
-          logMatch({ t: g.t, winner: g.winner, reason: g.endReason, difficulty: g.difficulty, arena: ARENA.id, date: new Date().toLocaleString() });
-          const award = awardMatch(won, g.players[0], g.winner === -1);
-          // auto-add a newly unlocked card if hand has a duplicate kind surplus? keep player's hand; they can swap.
+          let award = null;
+          if (!g.guidedReplay) {
+            logMatch({ t: g.t, winner: g.winner, reason: g.endReason, difficulty: g.difficulty, arena: ARENA.id, date: new Date().toLocaleString() });
+            award = awardMatch(won, g.players[0], g.winner === -1);
+          }
           setTimeout(() => { if (g.winner !== -1) { this.audio.play(won ? 'win' : 'lose'); this.audio.voice(won ? 'victory' : 'defeat'); } this.audio.setIntensity(1); this.ui.showResults(g, award); }, 2600);
         }
       } else if (g.over || g.t > 150) {

@@ -456,7 +456,10 @@ export class Stage {
               dummy.scale.set(1, 1, 1);
               if (row) dummy.position.x += p.dx * 0.18, dummy.position.z += p.dy * 0.18;
               dummy.updateMatrix(); bags.setMatrixAt(n, dummy.matrix);
-              col.setHSL(0.1, 0.3, 0.45 + Math.random() * 0.12); bags.setColorAt(n, col);
+              col.setHSL(0.1, 0.3, 0.45 + Math.random() * 0.12);
+              // Painted markings at intervals along the barricades.
+              if (row && Math.floor(d / 0.38) % 6 < 2) col.setHex(x < W/2 ? 0x43acff : 0xff5146);
+              bags.setColorAt(n, col);
               n++;
             }
           } else if (kind < 0.78) {
@@ -691,7 +694,9 @@ export class Stage {
       const b = BUNKER[side];
       const g = new THREE.Group();
       const body = new THREE.Group(); g.add(body);
-      const conc = mat(0x8e918a, { rough: 0.9 }), concD = mat(0x6a6d67, { rough: 0.9 });
+      const team = TEAM_COLORS[side];
+      const conc = mat(side ? 0x9e4245 : 0x335caa, { rough: 0.9 });
+      const concD = mat(team, { rough: 0.65, emissive: team, ei: 0.23 });
       const face = side === 0 ? 1 : -1; // faces the arena
       const main = new THREE.Mesh(G.rbox(2.2, 1.0, 2.8, 0.18), conc); main.position.y = 0.5; body.add(main);
       const roof = new THREE.Mesh(G.rbox(2.4, 0.26, 3.0, 0.1), concD); roof.position.y = 1.1; body.add(roof);
@@ -700,8 +705,15 @@ export class Stage {
       for (const z of [-0.75, 0, 0.75]) { const s = new THREE.Mesh(G.box(0.08, 0.12, 0.5), slitM); s.position.set(face * 1.1, 0.72, z); body.add(s); }
       // stripes in team colour
       const stripe = new THREE.Mesh(G.box(2.42, 0.08, 3.02), mat(TEAM_COLORS[side], { emissive: TEAM_COLORS[side], ei: 0.7 })); stripe.position.y = 0.98; body.add(stripe);
+      // White roof chevrons point toward the front.
+      for (const z of [-1, 1]) {
+        const bar = new THREE.Mesh(G.box(0.16, 0.04, 0.9), mat(0xfff5df));
+        bar.position.set(face * 0.65, 1.24, z * 0.38);
+        bar.rotation.y = -face * z * 0.5;
+        body.add(bar);
+      }
       // sandbag wall around
-      const bag = mat(0xb8a174, { rough: 0.95 });
+      const bag = mat(side ? 0xde7560 : 0x609bdd, { rough: 0.95 });
       for (let k = 0; k < 26; k++) {
         const a = k / 26 * Math.PI * 2;
         const x = Math.cos(a) * 1.55, z = Math.sin(a) * 1.85;

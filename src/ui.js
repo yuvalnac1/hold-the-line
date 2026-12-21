@@ -1,5 +1,5 @@
-import { DECK_SIZE, CONFIG, cardKind, ALL_CARDS, BUNKER_LEVELS, BUNKER_GEAR, bunkerStats, DEV_MENU_ENABLED } from './config.js';
-import { BUILD_TILES, LANES, LANE_NAMES, distToLane, W, H, HALF, GATES, ARENAS, LANE_LEN_WORD } from './arena.js';
+import { DECK_SIZE, STARTER_UNLOCKS, CONFIG, spellSide, cardKind, ALL_CARDS, BUNKER_LEVELS, BUNKER_GEAR, bunkerStats, DEV_MENU_ENABLED } from './config.js';
+import { lanePoint, BUILD_TILES, LANES, LANE_NAMES, distToLane, W, H, HALF, GATES, ARENAS, LANE_LEN_WORD, nearestLane } from './arena.js';
 import { bunkerHitDamage, defStats, TARGET_MODES } from './sim.js';
 import {
   progress, save, unlockedCards, xpIntoLevel, validHand, fillHand, GROUPS, cardGroup,
@@ -8,9 +8,10 @@ import {
 } from './progress.js';
 
 const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
-const GROUP_LABEL = { attack: 'Attack', defence: 'Defence', magic: 'Magic' };
+const FIELD_ORDER = ['defence', 'magic', 'attack'];
+const GROUP_LABEL = { attack: 'Attack', defence: 'Defense', magic: 'Magic' };
 const GROUP_CLS = { attack: 'atk', defence: 'def', magic: 'mag' };
-const rowsHtml = (cls) => GROUPS.map(g => `<div class="deck-row"><div class="deck-label ${GROUP_CLS[g]}">${GROUP_LABEL[g]}</div><div class="${cls}" data-g="${g}"></div></div>`).join('');
+const rowsHtml = (cls) => FIELD_ORDER.map(g => `<div class="deck-row"><div class="deck-label ${GROUP_CLS[g]}">${GROUP_LABEL[g]}</div><div class="${cls}" data-g="${g}"></div></div>`).join('');
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const SPECIAL = {
@@ -20,6 +21,34 @@ const SPECIAL = {
   golem: 'Only heavy weapons hurt it. Send Skeletons behind it for a speed boost.', horseman: 'When the horse falls, the rider keeps walking.',
   dragon: 'Boss. Breaks into 4 Stone Gargoyles.',
 };
+function spellTarget(id) {
+  const attack = spellSide(id) === 1;
+  const lane = CONFIG.sabotage[id].target.endsWith('Lane');
+  return attack
+    ? {side:'away', short:'Attack', label:lane ? 'Choose a glowing path →' : 'Play on the right →'}
+    : {side:'home', short:'Defense', label:lane ? '← Choose a glowing path' : '← Play on the left'};
+}
+function spellEffect(id, game) {
+  const spell = CONFIG.sabotage[id];
+  const scale = 1 + 0.15 * (game.cardLevel(0, id) - 1);
+  const amount = Math.round(spell.strength * scale);
+  const effect = {
+    fog:'Hide your attackers in fog', emp:'Disable enemy machines', raise:`Revive your next ${amount} fallen troops`,
+    vigor:`+${Math.round(100 * spell.strength * scale)}% health for active attackers`,
+    warcry:`+${Math.round(100 * spell.strength * scale)}% defender damage`,
+    shield:`Block ${amount} bunker damage`, flare:'Clear enemy spells and reveal ghosts', freeze:'Freeze incoming attackers',
+  }[id];
+  return effect + (spell.duration ? ` · ${+(spell.duration * scale).toFixed(1)}s` : '');
+}
+function battleTip(id, game) {
+  if (CONFIG.sabotage[id]) return `${spellEffect(id,game)}<br>${spellTarget(id).label}`;
+  return CONFIG.defenders[id]?.role || ({
+    skeleton:'Cheap squad support', zombie:'Fast runner', bats:'Five flying attackers',
+    pumpkin:'Splits into three imps', gargoyle:'Blocks three hits', ghost:'Invisible until spotted',
+    mummy:'Regenerates health', golem:'Armoured against light weapons',
+    horseman:'Rider fights on after the horse falls', dragon:'Flying boss that splits into gargoyles',
+  })[id];
+}
 export function cardInfo(id, game = null) {
   const k = cardKind(id);
   if (k === 'undead') { const c = CONFIG.undead[id]; return `<b>${c.name}</b> · ${c.cost} soul · Health ${game ? +(c.health * game.hpMult() * game.undeadPower(0, id)).toFixed(1) : c.health}${c.swarmCount ? '×' + c.swarmCount : ''} · Speed ${game ? +(c.speed * game.speedMult()).toFixed(1) : c.speed} · Bunker dmg ${game ? game.bunkerDamage(id) : bunkerHitDamage(id)} — ${SPECIAL[id] || ''}`; }
@@ -39,6 +68,8 @@ export class UI {
     this.hints = [];
   }
   clear() {
+    this.app.view?.guideCard(null);
+    this.guideId = null;
     this.cancelSwap = null;
     this.rowObserver?.disconnect();
     if (this.refit) window.removeEventListener('resize', this.refit);
@@ -164,7 +195,7 @@ export class UI {
     const el = $(`<div class="screen hand-screen collection">
       <h2>Your deck <span class="deck-count ready">${hand.length} / ${DECK_SIZE}</span></h2>
       <div class="card-info" aria-live="polite"></div>
-      <div class="shelves">${GROUPS.map(g => `<section class="shelf ${GROUP_CLS[g]}">
+      <div class="shelves">${FIELD_ORDER.map(g => `<section class="shelf ${GROUP_CLS[g]}">
         <div class="rack equipped"><div class="pool-label">${GROUP_LABEL[g]} <small></small></div>
           <div class="hand-slots" data-g="${g}" aria-label="${GROUP_LABEL[g]} in deck"></div></div>
         <div class="rack reserves"><div class="pool-label">Collection</div>
@@ -176,7 +207,7 @@ export class UI {
     let selected = null;
     const instructions = () => {
       if (!selected) {
-        info.innerHTML = 'Choose a card on either side, then its replacement. &nbsp; <span class="deck-mix">Suggested mix · 5 Attack · 4 Defence · 3 Magic</span>';
+        info.innerHTML = 'Choose a card on either side, then its replacement. &nbsp; <span class="deck-mix">Suggested mix · 5 Attack · 4 Defense · 3 Magic</span>';
         return;
       }
       const name = '<b>' + cardName(selected) + '</b>';
@@ -333,12 +364,6 @@ export class UI {
       b.onclick = () => {
         if (!onBuy()) { this.app.audio.play('deny'); return; }
         this.app.audio.play('upgrade');
-        if (this.shopTut === 'buy' && tab === 'cards') {   // tutorial: make sure the new card is in the deck
-          this.shopTut = 'bought'; this.shopTutCard = id;
-          let hand = fillHand(progress.hand);
-          if (!hand.includes(id)) { const g = cardGroup(id); const i = hand.findIndex(c => cardGroup(c) === g); hand[i >= 0 ? i : hand.length - 1] = id; }
-          progress.hand = validHand(hand); save();
-        }
         const offsets = [...body.querySelectorAll('.shop-grid')].map(row => [row.parentElement.className, row.scrollLeft]);
         this.showShop(tab, id);
         for (const row of this.root.querySelectorAll('.shop-grid')) {
@@ -406,11 +431,6 @@ export class UI {
     }
     this.root.appendChild(el);
     if (!selected) detail.hidden = true;
-    if (this.shopTut) el.classList.add('with-tut');
-    if (this.shopTut) {
-      el.querySelector('[data-a=back]').onclick = () => { this.shopTut = null; this.showHome(); };
-      this.shopTutorial(el);
-    }
     if (tab === 'bunker') this.fitScreen(el);
     else {
       this.setupRows(el);
@@ -458,6 +478,7 @@ export class UI {
     this.bindIdentity(form);
     form.onsubmit = e => {
       e.preventDefault();
+      progress.identitySet = true; save();
       this.app.startMatch([], {tutorial:true});
     };
     this.root.append(form);
@@ -569,27 +590,42 @@ export class UI {
     const rival = '<img class="rival" alt="" src="' + this.portraits.horseman + '"> Baron Hollow';
     const hud = $(`<div class="passthru" style="position:fixed;inset:0">
       <div class="hud-top">
-        <div class="bunker-panel me"><div class="who stroke"><span>🛡 <bdi class="team-hud">${escapeHtml(progress.team)}</bdi></span><span class="n"></span></div><div class="hpbar"><b></b><i></i><span></span></div></div>
+        <div class="bunker-panel me"><div class="who stroke"><span><strong>YOU</strong> <bdi class="team-hud">${escapeHtml(progress.team)}</bdi></span><span class="n"></span></div><div class="hpbar"><b></b><i></i><span></span></div></div>
         <div class="timer-box"><div class="time stroke">0:00</div></div>
-        <div class="bunker-panel enemy"><div class="who stroke"><span>${rival}</span><span class="n"></span></div><div class="hpbar"><b></b><i></i><span></span></div></div>
+        <div class="bunker-panel enemy"><div class="who stroke"><span><strong>ENEMY</strong> ${rival}</span><span class="n"></span></div><div class="hpbar"><b></b><i></i><span></span></div></div>
       </div>
+      <div class="side-labels" hidden><span>YOU · DEFEND LEFT</span><span>ATTACK RIGHT →</span></div>
+      <div class="field-prompt" hidden></div>
       <div class="sab-status"></div>
       <div class="hud-bottom">
         <div class="energy"><div class="orb stroke">100</div><div class="lbl">Soul energy</div><div class="inc">+5 / 2s</div></div>
-        <div class="cards">${GROUPS.filter(g => game.players[0].hand.some(id => cardGroup(id) === g)).map(g => `<div class="card-group ${GROUP_CLS[g]}"><div class="group-label">${GROUP_LABEL[g]}</div><div class="group-cards"></div></div>`).join('')}</div>
+        <div class="cards">${FIELD_ORDER.filter(g => game.players[0].hand.some(id => cardGroup(id) === g)).map(g => `<div class="card-group ${GROUP_CLS[g]}"><div class="group-label">${g === 'attack' ? 'Attack →' : GROUP_LABEL[g]}</div><div class="group-cards"></div></div>`).join('')}</div>
       </div>
       <div class="vignette"></div>
     </div>`);
     this.root.appendChild(hud);
     this.hud = {
+      prompt: hud.querySelector('.field-prompt'), sides: hud.querySelector('.side-labels'),
       me: hud.querySelector('.bunker-panel.me'), en: hud.querySelector('.bunker-panel.enemy'),
       time: hud.querySelector('.time'), timerBox: hud.querySelector('.timer-box'),
       orb: hud.querySelector('.orb'), inc: hud.querySelector('.inc'), cards: hud.querySelector('.cards'),
       vig: hud.querySelector('.vignette'), sab: hud.querySelector('.sab-status'),
     };
+    if (game.guidedReplay || (game.guided && !progress.seenBattleSides)) {
+      const sides = this.hud.sides;
+      sides.classList.add('guided');
+      sides.hidden = false;
+      setTimeout(() => { sides.hidden = true; }, 3000);
+      progress.seenBattleSides = true;
+      save();
+    }
     this.cardEls = {};
     for (const id of game.players[0].hand) {
       const c = this.cardEl(id);
+      if (cardKind(id) === 'sabotage') {
+        const tag = spellTarget(id);
+        c.appendChild($(`<span class="spell-tag ${tag.side}">${tag.short}</span>`));
+      }
       if (cardKind(id) === 'sabotage') c.appendChild($('<div class="cd" style="display:none"></div>'));
       c.addEventListener('pointerdown', e => this.cardDown(e, id, c));
       c.addEventListener('contextmenu', e => { e.preventDefault(); this.disarm(); });
@@ -605,10 +641,10 @@ export class UI {
   }
 
   showCardTip(c, id) {
-    if (this.drag || this.tut || this.squad) return;
+    if (this.drag || this.tut || this.squad || this.armed || this.coached?.contains(c)) return;
     this.hideCardTip();
     const r = c.getBoundingClientRect();
-    const tip = $(`<div class="hint" style="left:${Math.max(184, Math.min(innerWidth - 184, r.left + r.width / 2))}px;top:${r.top - 10}px;font-size:18px;width:350px;max-width:350px;text-align:center;line-height:1.3">${cardInfo(id, this.game)}</div>`);
+    const tip = $(`<div class="hint" style="left:${Math.max(184, Math.min(innerWidth - 184, r.left + r.width / 2))}px;top:${r.top - 10}px;font-size:18px;width:350px;max-width:350px;text-align:center;line-height:1.3">${battleTip(id, this.game)}</div>`);
     tip.style.pointerEvents = 'none';
     document.body.appendChild(tip); this.cardTip = tip;
   }
@@ -629,9 +665,9 @@ export class UI {
     set(this.hud.me, me); set(this.hud.en, en);
     const frenzy = game.frenzy() > 0;
     this.hud.timerBox.classList.toggle('final', frenzy);
-    this.hud.time.textContent = game.tutorial ? 'Practice' : frenzy ? fmtTime(Math.ceil(CONFIG.global.timeLimit - game.t)) : fmtTime(game.t);
+    this.hud.time.textContent = game.tutorial ? 'Practice' : game.awaitingPlay ? 'Ready' : frenzy ? fmtTime(Math.ceil(CONFIG.global.timeLimit - game.t)) : fmtTime(game.t);
     const label = this.hud.cards.querySelector('.def .group-label');
-    const capacity = 'Defence ' + game.occupied[0].size + '/' + CONFIG.global.buildSpotsPerSide;
+    const capacity = '← Defense ' + game.occupied[0].size + '/' + CONFIG.global.buildSpotsPerSide;
     if (label && label.textContent !== capacity) label.textContent = capacity;
     const e = Math.floor(me.energy);
     if (e !== this.lastEnergy) { this.hud.orb.textContent = e; if (e > this.lastEnergy) { this.hud.orb.classList.remove('bump'); void this.hud.orb.offsetWidth; this.hud.orb.classList.add('bump'); } this.lastEnergy = e; }
@@ -659,6 +695,7 @@ export class UI {
     const html = chips.map(c => `<div>${c}</div>`).join('');
     if (html !== this.lastChips) { this.hud.sab.innerHTML = html; this.lastChips = html; }
     if (this.panel) this.refreshPanel();
+    if (game.over || this.guideId) this.hud.sides.hidden = true;
     this.updateHints(game);
     if (this.tut) this.updateTutorial();
   }
@@ -671,7 +708,7 @@ export class UI {
       <h2>Paused</h2>
       <button class="btn big" data-a="resume">▶ Resume</button>
       <button class="btn red" data-a="quit">Quit battle</button>
-      <div class="pause-note">${this.game?.tutorial ? 'Quitting ends the tutorial.' : 'Quitting counts as a loss (no coins).'}</div>
+      <div class="pause-note">${this.game?.tutorial || this.game?.guidedReplay ? 'Quitting ends practice.' : 'Quitting counts as a loss (no coins).'}</div>
     </div></div>`);
     el.querySelector('[data-a=resume]').before(this.graphicsControls());
     el.querySelector('[data-a=resume]').onclick = () => this.app.setPaused(false);
@@ -721,6 +758,9 @@ export class UI {
   tapCard(id) {
     this.closePanel();
     if (cardKind(id) === 'undead') {
+      if (this.squadCost() + this.game.cardCost(0,id) > this.game.players[0].energy) {
+        this.app.audio.play('deny'); this.toast('Not enough soul to add another attacker'); return;
+      }
       this.armed = null;
       this.squad ??= [];
       if (this.squad.length >= 20) { this.app.audio.play('deny'); this.toast('A squad can hold up to 20 undead'); return; }
@@ -751,7 +791,23 @@ export class UI {
     this.armed = null; this.squad = null; this.refreshArmed();
     this.app.view.clearPreview(); this.hideAimTip();
   }
+  guideSelection(id) {
+    if (this.guideId === id) return;
+    this.guideId = id;
+    this.app.view.guideCard(id, this.game, this.tut?.spot);
+    if (id) this.coachGroup(null);
+    this.hideCardTip();
+    const prompt = this.hud.prompt;
+    prompt.hidden = !id || !!this.tut;
+    if (!id) return;
+    const kind = cardKind(id);
+    prompt.textContent = kind === 'undead' ? 'Attack → Choose a gate on the right'
+      : kind === 'defender' ? '← Defend on a lit tile beside the path'
+      : spellEffect(id, this.game) + ' · ' + spellTarget(id).label;
+    prompt.classList.toggle('guided', this.game.guided);
+  }
   refreshArmed() {
+    this.guideSelection(this.armed?.id || this.squad?.[0] || null);
     const counts = {};
     for (const t of this.squad || []) counts[t] = (counts[t] || 0) + 1;
     for (const [cid, c] of Object.entries(this.cardEls || {})) {
@@ -799,6 +855,11 @@ export class UI {
       return { target: { lane: best }, good: afford, tip: !afford ? `Need ${unit} soul` : `Send to ${LANE_NAMES[best]} lane (${laneLen(best)})` };
     }
     if (kind === 'defender') {
+      if (this.tut) {
+        const spot = this.tut.spot;
+        if (Math.hypot(p.x - spot.x, p.y - spot.y) > 1.2) return { tip:'Click the circled tile', good:false };
+        p = spot;
+      }
       if (p.x >= HALF) return { tip: 'Place defenders on your side ←', good: false };
       let i = Math.floor(p.x), j = Math.floor(p.y);
       let st = g.canPlace(0, id, i, j);
@@ -814,7 +875,7 @@ export class UI {
       const ok = st === 'ok' && afford;
       view.showPreview(id, i, j, ok, CONFIG.defenders[id].levels[0].range, g);
       return { target: { i, j, ok }, good: ok, hideGhost: true,
-        tip: st === 'invalid' ? 'Place beside a path' : st === 'occupied' ? 'Spot taken' : st === 'full' ? `All ${CONFIG.global.buildSpotsPerSide} build spots used` : st === 'max' ? 'Only one allowed' : !afford ? `Need ${cost} soul` : `Place ${CONFIG.defenders[id].name}` };
+        tip: st === 'invalid' ? 'Place beside a path' : st === 'occupied' ? 'Spot taken' : st === 'full' ? `All ${CONFIG.global.buildSpotsPerSide} build spots used` : st === 'max' ? 'Only one allowed' : !afford ? `Need ${cost} soul` : id === 'samurai' ? `Guard ${LANE_NAMES[nearestLane(0,i+0.5,j+0.5)]} lane` : `Place ${CONFIG.defenders[id].name}` };
     }
     // magic
     const c = CONFIG.sabotage[id], cd = g.cooldownLeft(0, id);
@@ -823,6 +884,7 @@ export class UI {
       const side = c.target === 'enemyLane' ? 1 : 0;
       let best = -1, bl = 2.2;
       for (let l = 0; l < 3; l++) { const dd = distToLane(LANES[side][l], p.x, p.y); if (dd < bl) { bl = dd; best = l; } }
+      if (this.tut && id === 'fog' && best !== 1) return {tip:'Use the marked middle lane on the right',good:false};
       if (best >= 0) { view.highlightLane(best, side); target = { lane: best }; }
       where = side ? 'Drop on an enemy lane →' : 'Drop on one of your lanes ←';
     } else if (c.target === 'enemyHalf') {
@@ -850,7 +912,11 @@ export class UI {
     } else if (kind === 'defender') ok = target.ok && !!g.placeDefender(0, id, target.i, target.j);
     else ok = g.playSabotage(0, id, target.lane);
     if (!ok) { this.app.audio.play('deny'); const cost = g.cardCost(0, id); if (g.players[0].energy < cost) this.toast(`Not enough soul energy (${cost})`); }
-    else this.onPlayerAction(kind === 'sabotage' ? 'magic' : kind);
+    else {
+      g.awaitingPlay = false;
+      this.onPlayerAction(kind === 'sabotage' ? 'magic' : kind);
+      if (kind === 'sabotage') this.onPlayerAction(id);
+    }
     return ok;
   }
 
@@ -865,6 +931,7 @@ export class UI {
     document.body.appendChild(ghost);
     const tip = $(`<div class="drag-tip"></div>`); document.body.appendChild(tip);
     el.classList.add('dragging');
+    this.guideSelection(id);
     this.drag = { id, kind: cardKind(id), el, ghost, tip, target: null, n };
   }
   tipX(x) { return Math.max(180, Math.min(innerWidth - 180, x)) + 'px'; }
@@ -887,6 +954,7 @@ export class UI {
     d.ghost.remove(); d.tip.remove(); d.el.classList.remove('dragging');
     this.app.view.clearPreview();
     if (d.target && this.playAt(d.id, d.target, d.n)) this.disarm();
+    this.guideSelection(this.armed?.id || this.squad?.[0] || null);
   }
   // armed card follows the mouse over the battlefield
   aimMove(e) {
@@ -905,7 +973,15 @@ export class UI {
   // ================= DEFENDER PANEL =================
   canvasClick(e) {
     if (!this.game || this.drag) return;
-    if (this.tut && !this.squad && !this.armed && this.tutSteps[this.tut.step].wait !== 'panel') return;
+    if (this.tut && !this.squad && !this.armed) {
+      const rifleman = this.tut.rifleman;
+      if (rifleman && !this.tut.pending && this.tutSteps[this.tut.step].wait === 'upgrade') {
+        const base = this.app.view.worldToScreen(rifleman.x, rifleman.y);
+        const head = this.app.view.worldToScreen(rifleman.x, rifleman.y, 1.6);
+        if (Math.abs(e.clientX - base.x) < 42 && e.clientY >= head.y - 22 && e.clientY <= base.y + 32) this.openPanel(rifleman);
+      }
+      return;
+    }
     const p = this.app.view.pickGround(e.clientX, e.clientY);
     if (!p) return this.closePanel();
     if (this.app.dev?.placeMode) { this.app.dev.placeAt(p); return; }
@@ -954,7 +1030,13 @@ export class UI {
       <div class="row"><button class="btn small red" data-a="sell" style="flex:1">Sell · +${g.sellValue(def)}</button></div>`;
     el.querySelector('.x').onclick = () => this.closePanel();
     const up = el.querySelector('[data-a=up]'); if (up) up.onclick = () => { if (!g.upgrade(def)) this.app.audio.play('deny'); else this.onPlayerAction('upgrade'); this.refreshPanel(true); };
-    el.querySelector('[data-a=sell]').onclick = () => { g.sell(def); this.closePanel(); };
+    if (this.tut) {
+      el.classList.add('practice-upgrade');
+      el.querySelectorAll('.tg, .lbl, [data-a=sell], .x').forEach(node => node.remove());
+      if (up) up.classList.add('practice-focus');
+    }
+    const sell = el.querySelector('[data-a=sell]');
+    if (sell) sell.onclick = () => { g.sell(def); this.closePanel(); };
     el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { g.setTargetMode(def, b.dataset.t); this.app.audio.play('click'); this.refreshPanel(true); });
     el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { g.airstrike(def, +b.dataset.s); this.refreshPanel(true); });
     // position near the defender
@@ -972,39 +1054,35 @@ export class UI {
   // ================= GUIDED PRACTICE =================
   startTutorial(game) {
     const gate = GATES[1][1];
-    const spot = BUILD_TILES[0].slice().sort((a, b) =>
-      Math.hypot(a.x - 10, a.y - 8) - Math.hypot(b.x - 10, b.y - 8))[0];
+    const spot = BUILD_TILES[0].find(t => t.i === 11 && t.j === 9);
     // Practice has no CPU or scheduled waves. Show one small, mirrored swarm on cue.
     const swarm = () => {
       for (const side of [0, 1]) {
         for (let i = 0; i < 3; i++) game.spawnUnit('skeleton', side, 1, -i * 0.85, null, null, true);
       }
     };
-    const { timeLimit, frenzyDuration, incomeInterval, incomeRampStart, buildSpotsPerSide } = CONFIG.global;
-    const finish = timeLimit > 0
-      ? (frenzyDuration > 0 ? `At <b>${fmtTime(Math.max(0,timeLimit - frenzyDuration))}</b>, Frenzy makes attackers stronger and faster.<br>` : '')
-        + `At <b>${fmtTime(timeLimit)}</b>, the higher bunker health percentage wins.`
-      : 'Keep attacking until the red bunker falls. There’s no time limit.';
+    const fogSpot = lanePoint(LANES[1][1], 5);
+    const guard = BUILD_TILES[1].slice().sort((a,b) =>
+      Math.hypot(a.x-fogSpot.x,a.y-fogSpot.y) - Math.hypot(b.x-fogSpot.x,b.y-fogSpot.y))[0];
     this.tutSteps = [
-      { title: 'Your objective', text: 'Destroy the <b class="enemy-goal">red bunker</b> on the right before yours falls.<br>Protect your <b class="ally-goal">blue bunker</b> on the left.' },
-      { title: 'Attack', text: 'Drag the <b>Skeleton</b> to the glowing gate.<br>Each of the three lanes leads to the enemy bunker.',
+      { title: 'Hold the line', text: '<span class="practice-sides">You’re the <b class="ally-goal">BLUE bunker on the left</b>.<br>Your enemy is the <b class="enemy-goal">RED bunker on the right</b>.</span>Defend your bunker and destroy the enemy bunker before yours falls.' },
+      { title: 'Defend left', text: 'Click the <b>Rifleman</b> card, then click the circled green tile on the left.<br>He fires automatically.',
+        cards: ['rifleman'], wait: 'upgrade', target: () => spot },
+      { title: 'Automatic swarms', swarm: true, text: '<b>Both sides</b> face automatic swarms, even when nobody attacks.<br>Watch your Rifleman stop the Skeletons in the middle lane.', onShow: swarm },
+      { title: 'Attack right', text: 'Click the <b>Skeleton</b> card, then click the glowing gate on the right.<br>Each of the three lanes leads your attackers to hit the red bunker.',
         cards: ['skeleton'], wait: 'undead', target: () => gate },
-      { title: 'Build a squad', text: 'Click the <b>Skeleton</b> to start a squad.<br>In battle, repeated clicks add more of the same troop.',
+      { title: 'Squad push', text: 'Click the <b>Skeleton</b> to start a squad.<br>Each click adds a troop. You can only add what your <b>soul</b> can pay for.',
         cards: ['skeleton', 'zombie'], wait: 'group', target: () => this.squadSize() >= 2 && gate },
-      { title: 'Soul energy', text: `Cards cost <b>soul</b>. It refills every ${incomeInterval} seconds.<br>Income grows when you attack and speeds up after ${fmtTime(incomeRampStart)}.`, focusSoul: true },
-      { title: 'Automatic swarms', text: 'Watch the middle lane. <b>Matching swarms</b> attack both sides<br>even when neither player sends troops.', onShow: swarm },
-      { title: 'Defence', text: `Drag the <b>Rifleman</b> to the marked spot beside the path.<br>Place up to ${buildSpotsPerSide} defenders. They fire automatically.`,
-        cards: ['rifleman'], wait: 'defender', target: () => spot },
-      { title: 'Upgrade', text: 'Click your <b>Rifleman</b> on the field to see his range and upgrades.',
-        wait: 'panel', target: () => game.defenders.find(d => d.side === 0) },
-      { title: 'Magic', text: 'Drag <b>War Cry</b> onto the field to boost defender damage.<br>Spells recharge after use.', cards: ['warcry'], wait: 'magic', onShow: () => { if (!game.units.some(u => u.alive && u.side === 0)) swarm(); } },
-      { title: 'Finish the battle', text: finish, last: true },
+      { title: 'Magic · Fog of War', text: 'Click <b>Fog of War</b>, then click the circled enemy path.<br>The red Rifleman won’t see your troops in the fog.',
+        cards: ['fog'], wait: 'magic', target: () => fogSpot,
+        onShow: () => game.placeDefender(1, 'rifleman', guard.i, guard.j, true) },
+      { title: 'Soul energy', text: `Cards cost <b>soul</b>. It refills every ${CONFIG.global.incomeInterval} seconds.<br>Send attackers to earn more. Income speeds up after ${fmtTime(CONFIG.global.incomeRampStart)}.`, focusSoul: true, last: true },
     ];
-    this.tut = { step: -1 };
+    this.tut = { step: -1, spot };
     this.actions = new Set();
     const el = $(`<div class="tut-panel"><div class="tut-step"></div><div class="tut-text" aria-live="polite"></div>
       <div class="tut-btns"><button class="btn small grey" data-a="skip">Skip</button><button class="btn small" data-a="next">Next ›</button></div></div>`);
-    el.querySelector('[data-a=skip]').onclick = () => this.endTutorial(true);
+    el.querySelector('[data-a=skip]').onclick = () => this.endTutorial();
     el.querySelector('[data-a=next]').onclick = () => { this.app.audio.play('click'); this.tutAdvance(); };
     this.root.appendChild(el);
     this.tut.el = el;
@@ -1020,7 +1098,7 @@ export class UI {
     t.el.querySelector('.tut-step').textContent = `${t.step + 1} / ${this.tutSteps.length} · ${st.title}`;
     t.el.querySelector('.tut-text').innerHTML = st.text;
     const next = t.el.querySelector('[data-a=next]');
-    next.style.display = st.wait ? 'none' : '';
+    next.style.display = st.wait || st.swarm ? 'none' : '';
     next.textContent = st.last ? 'Finish' : 'Next ›';
     this.closePanel();
     this.hideCardTip();
@@ -1038,19 +1116,30 @@ export class UI {
   updateTutorial() {
     const t = this.tut;
     const st = this.tutSteps[t.step];
+    if (st.wait === 'upgrade' && this.actions.has('defender') && !t.rifleman) {
+      t.rifleman = this.game.defenders.find(d => d.side === 0);
+      st.cards = [];
+      this.cardEls.rifleman.classList.remove('practice-focus');
+      this.cardEls.rifleman.classList.add('practice-idle');
+      t.el.querySelector('.tut-text').innerHTML = 'Click the <b>Rifleman on the field</b>, then click <b>Level 2</b>.<br>Upgrading costs soul and makes him shoot faster.';
+    }
+    if (st.swarm && !t.cleared && this.game.players[0].kills >= 3) {
+      t.cleared = true;
+      t.el.querySelector('.tut-text').innerHTML = '<b>All three stopped!</b> Your Rifleman protected the middle lane.<br>In battle, guard all three paths.';
+      t.el.querySelector('[data-a=next]').style.display = '';
+    }
     if (st.wait && this.actions.has(st.wait) && !t.pending) {
       t.pending = true;
-      if (st.wait === 'panel') {
-        t.pts[0].hidden = true;
-        t.el.querySelector('.tut-text').innerHTML = 'Choose <b>Level 2</b> to fire faster, or click Next.<br>You can also change targets or sell defenders.';
-        t.el.querySelector('[data-a=next]').style.display = '';
-        return;
+      if (st.wait === 'upgrade') this.closePanel();
+      if (st.wait === 'magic') {
+        t.el.querySelector('.tut-text').innerHTML = 'Your troops can slip past!<br>Spells recharge after use.';
+        for (let i=0; i<3; i++) this.game.spawnUnit('zombie', 1, 1, 2 - i * 0.75);
       }
       setTimeout(() => {
         if (this.tut !== t) return;
         t.pending = false;
         this.tutAdvance();
-      }, 500);
+      }, st.wait === 'magic' ? 2600 : 450);
     }
     if (st.wait === 'group' && !t.pending && t.count !== this.squadSize()) {
       this.cardEls.skeleton.classList.toggle('practice-focus', !this.squadSize());
@@ -1058,7 +1147,7 @@ export class UI {
       t.count = this.squadSize();
       t.el.querySelector('.tut-text').innerHTML = t.count >= 2
         ? '<b>Click the glowing gate</b> to send both together.<br>Faster troops push slower allies ahead.'
-        : t.count ? 'Now click the <b>Zombie Runner</b> to add it to your squad.' : st.text;
+        : t.count ? 'Now click the <b>Zombie Runner</b> to add it.<br>Watch the squad’s total soul cost above your cards.' : st.text;
     }
     if (!t.pts) {
       const ring = $('<div class="practice-ring"></div>');
@@ -1067,89 +1156,146 @@ export class UI {
     }
     const point = st.target?.();
     const ring = t.pts[0];
-    ring.hidden = !point || !!t.pending;
+    ring.hidden = !point || !!t.pending || !!this.panel;
     if (!ring.hidden) {
       const pos = this.app.view.worldToScreen(point.x, point.y);
       ring.style.left = pos.x + 'px';
       ring.style.top = pos.y + 'px';
     }
   }
-  endTutorial(skipped = false) {
+  endTutorial() {
     const t = this.tut; if (!t) return;
     t.el.remove(); (t.pts || []).forEach(e => e.remove());
     this.tut = null;
     progress.tutorialDone = true; save();
-    const un = unlockedCards();
-    const canBuy = ALL_CARDS.some(c => !un.includes(c) && cardPrice(c) <= progress.coins);
-    if (!skipped && canBuy) {          // last tutorial step: spend the starting coins in the shop
-      this.app.toMenu();
-      this.shopTut = 'buy';
-      this.showShop('cards');
-      return;
-    }
-    this.startFirstBattle();
-  }
-  startFirstBattle() {
-    this.shopTut = null;
-    this.app.startMatch(fillHand(progress.hand));
-  }
-  // tutorial guide on the shop screen
-  shopTutorial(el) {
-    const st = this.shopTut;
-    const panel = $(`<div class="tut-panel shop-tut"><div class="tut-step">Shop</div><div class="tut-text" aria-live="polite"></div><div class="tut-btns"></div></div>`);
-    const text = panel.querySelector('.tut-text'), btns = panel.querySelector('.tut-btns');
-    if (st === 'buy') {
-      text.innerHTML = 'Battles earn <b>coins</b> for cards and bunker upgrades.<br>Buy a card now to equip it, or skip to battle.';
-      const skip = $('<button class="btn small grey">Skip</button>'); skip.onclick = () => this.startFirstBattle();
-      btns.append(skip);
-      // point at the first card you can afford
-      const target = [...el.querySelectorAll('.shop-item .btn:not([disabled])')][0];
-      target?.classList.add('practice-focus');
-    } else {
-      text.innerHTML = '<b>' + cardName(this.shopTutCard) + '</b> joined your deck.<br>In Deck, choose any 12 cards across Attack, Defence and Magic.';
-      const go = $('<button class="btn small">⚔ Battle!</button>'); go.onclick = () => this.startFirstBattle();
-      const more = $('<button class="btn small grey">Keep shopping</button>'); more.onclick = () => { this.shopTut = null; this.showShop(); };
-      btns.append(more, go);
-    }
-    el.appendChild(panel);
+    this.app.toMenu();
+    const replay = progress.firstMatchDone || progress.matches > 0;
+    this.clear();
+    this.screen = 'first-battle';
+    const intro = $(`<div class="screen first-battle"><div class="pause-box">
+      <h2>${replay ? 'Ready for a guided battle?' : 'Ready for your first battle?'}</h2>
+      <p>${replay ? 'Practice with the starter deck. No rewards or changes to your record.' : 'Show them what you’ve got!'}</p>
+      <button class="btn" data-a="begin">Start battle</button>
+      ${replay ? '<button class="btn grey small" data-a="home">Home</button>' : ''}
+    </div></div>`);
+    intro.querySelector('[data-a=begin]').onclick = () => this.app.startMatch(progress.hand, {guidedReplay:replay});
+    if (replay) intro.querySelector('[data-a=home]').onclick = () => this.showHome();
+    this.root.appendChild(intro);
   }
 
-  // ================= HINTS (first match) =================
+  afterFirstBattle() {
+    const owned = unlockedCards();
+    const options = [...new Set(['flamethrower','ghost','freeze',...ALL_CARDS])]
+      .filter(id => !owned.includes(id) && cardPrice(id) <= progress.coins).slice(0,3);
+    this.app.toMenu();
+    if (options.length) this.showStarterShop(options);
+  }
+
+  showStarterShop(options) {
+    this.clear();
+    this.screen = 'starter-shop';
+    const el = $(`<div class="screen starter-shop">
+      <h2>Pick one card or save your coins</h2>
+      <p>Battles earn coins for cards and bunker upgrades. You have <b>🪙 ${progress.coins}</b>.</p>
+      <div class="picks"></div>
+      <button class="btn grey small" data-a="save">Save coins &amp; go home</button>
+      <p>Choose any 12 cards in Deck. The full Shop is on Home.</p>
+    </div>`);
+    const hand = fillHand(progress.hand);
+    for (const id of options) {
+      const out = hand.find(c => cardGroup(id) === cardGroup(c) && !STARTER_UNLOCKS.includes(c))
+        || hand.slice().reverse().find(c => cardGroup(c) === cardGroup(id) && c !== 'fog')
+        || hand[hand.length-1];
+      const item = $(`<div class="pick"><div>${battleTip(id,this.game)}</div>
+        <small>Replaces ${cardName(out)}</small>
+        <button class="btn small">Buy &amp; equip · 🪙 ${cardPrice(id)}</button></div>`);
+      item.prepend(this.cardEl(id));
+      item.querySelector('button').onclick = () => {
+        if (!buyCard(id)) return;
+        progress.hand = validHand(hand.map(c => c === out ? id : c));
+        save();
+        this.app.audio.play('upgrade');
+        this.showHome();
+      };
+      el.querySelector('.picks').appendChild(item);
+    }
+    el.querySelector('[data-a=save]').onclick = () => this.showHome();
+    this.root.appendChild(el);
+    this.addCornerButtons();
+  }
+
   initHints(on) {
     this.hintsOn = on;
-    this.hintStep = 0;
-    this.hintEl = null;
-    this.hintTimer = 0;
+    this.coached = null;
+    this.openingTip = null;
+    this.shownHints = new Set();
+    this.hintUntil = 0;
     this.actions = new Set();
   }
-  onPlayerAction(kind) { if (this.actions) this.actions.add(kind); }
-  showHint(text, x, y, below = false) {
-    if (this.hintEl) this.hintEl.remove();
-    this.hintEl = $(`<div class="hint ${below ? 'below' : ''}" style="left:${x}px;top:${y}px">${text}</div>`);
-    this.root.appendChild(this.hintEl);
+  onPlayerAction(kind) { this.actions?.add(kind); }
+  coachGroup(group, message) {
+    const el = group && this.hud.cards.querySelector('.card-group.' + group);
+    if (this.coached === el) return;
+    if (this.coached) delete this.coached.dataset.coach;
+    this.coached = el;
+    if (el) el.dataset.coach = message;
   }
   updateHints(game) {
-    if (!this.hintsOn) return;
-    const v = this.app.view;
-    const steps = [
-      { done: () => this.actions.has('undead'), show: () => { const s = v.worldToScreen(GATES[1][1].x, GATES[1][1].y, 2.2); this.showHint('Drag an undead card onto a glowing gate to attack', s.x, s.y - 10); } },
-      { done: () => this.actions.has('defender'), show: () => { const s = v.worldToScreen(10, 7.5, 0.5); this.showHint('Now drag a defender beside your paths (never on them) to protect your bunker', s.x, s.y - 10); } },
-      { done: () => this.actions.has('panel') || this.actions.has('upgrade'), show: () => { const s = v.worldToScreen(8, 4, 0.5); this.showHint('Click a placed defender to upgrade it, sell it or change its target', s.x, s.y); } },
-      { done: () => game.t > 50, timed: 7, show: () => { const r = this.hud.orb.getBoundingClientRect(); this.showHint('Kills and bunker hits pay soul energy — and every undead you send raises your income', r.left + r.width / 2, r.top - 12); } },
-      { done: () => game.t > 70, wait: () => game.t > 60, timed: 6, show: () => { const r = this.hud.timerBox.getBoundingClientRect(); this.showHint('Every 30 s the dead grow stronger. Save up for big mixed attacks!', r.left + r.width / 2, r.bottom + 14, true); } },
-    ];
-    const st = steps[this.hintStep];
-    if (!st) { if (this.hintEl) { this.hintEl.remove(); this.hintEl = null; } this.hintsOn = false; return; }
-    if (st.wait && !st.wait()) { if (this.hintEl) { this.hintEl.remove(); this.hintEl = null; } return; }
-    if (!this.hintEl || this.hintEl.dataset.step != this.hintStep) { st.show(); this.hintEl.dataset.step = this.hintStep; this.hintTimer = 0; }
-    this.hintTimer += 1 / 60;
-    if (st.done() || (st.timed && this.hintTimer > st.timed)) { this.hintStep++; if (this.hintEl) { this.hintEl.remove(); this.hintEl = null; } }
+    if (!this.hintsOn || this.tut) return;
+    const {prompt} = this.hud;
+    const t = game.t;
+    if (this.guideId || this.panel || game.over) {
+      this.coachGroup(null);
+      if (!this.guideId) prompt.hidden = true;
+      return;
+    }
+    const mine = game.occupied[0].size;
+    const canDefend = this.hud.cards.querySelector('.card-group.def');
+    const canAttack = this.hud.cards.querySelector('.card-group.atk');
+    const opening = (group, callout, message) => {
+      this.openingTip = group;
+      this.coachGroup(group, callout);
+      prompt.classList.add('guided');
+      if (prompt.textContent !== message) prompt.textContent = message;
+      prompt.hidden = false;
+    };
+    if (game.awaitingPlay) {
+      if (canDefend) return opening('def', 'Place a defender', 'Protect your blue bunker. Play a defense card to start the clock.');
+      return opening('atk', 'Send an attacker', 'Attack the red bunker on the right. Play a card to begin.');
+    }
+    if (canDefend && !mine && t < 14)
+      return opening('def', 'Place a defender', 'Guard your bunker. Click a defender card, then a green tile on the left.');
+    if (canAttack && !game.players[0].sent && t >= 10 && t < 35)
+      return opening('atk', 'Launch an attack', 'Tap two attackers, then click a glowing path on the right.');
+    if (this.openingTip) {
+      this.openingTip = null;
+      this.coachGroup(null);
+      prompt.hidden = true;
+    }
+    if (t < this.hintUntil) return;
+    prompt.hidden = true;
+    const ready = id => this.cardEls[id] && game.cooldownLeft(0,id) <= 0 && game.players[0].energy >= game.cardCost(0,id);
+    const tip = (key,text,condition) => {
+      if (!condition || this.shownHints.has(key) || t < this.hintUntil) return;
+      this.shownHints.add(key);
+      this.hintUntil = t + 6;
+      prompt.classList.add('guided');
+      prompt.textContent = text;
+      prompt.hidden = false;
+    };
+    tip('placed','Defender ready! Cover the other paths before the first swarm.',mine > 0 && mine < 3 && t < 5 && !game.players[0].sent);
+    tip('fog','Try Fog of War on the red lane your troops are using →',ready('fog') && !this.actions.has('fog') && game.units.some(u=>u.side===1 && !u.neutral));
+    tip('cry','Incoming swarm! Cast War Cry to boost your defenders.',mine && ready('warcry') && !this.actions.has('warcry') && game.units.filter(u=>u.side===0).length>=3);
+    tip('upgrade','Click a defender to upgrade, change targets or sell.',t>22 && mine && !this.actions.has('panel'));
+    tip('slots',`Cover all three lanes. You can place ${CONFIG.global.buildSpotsPerSide} defenders.`,t>36 && mine>0);
+    tip('income','Soul income is rising. Try sending a mixed squad.',t>=CONFIG.global.incomeRampStart && !this.actions.has('group') && this.hud.cards.querySelector('.atk'));
+    tip('frenzy','Frenzy! Stronger attackers. Highest health percentage wins at zero.',game.frenzy()>0);
   }
 
   // ================= RESULTS =================
   showResults(game, award) {
     this.closePanel();
-    if (this.hintEl) this.hintEl.remove();
+    this.hud.prompt.hidden = true;
     this.screen = 'results';
     const won = game.winner === 0, draw = game.winner === -1;
     const me = game.players[0];
@@ -1163,15 +1309,30 @@ export class UI {
         <div><b>${me.kills}</b>Undead killed</div>
         <div><b>${me.sent}</b>Undead sent</div>
       </div>
-      <div class="reward" data-coins>
+      ${award ? `<div class="reward" data-coins>
         ${award.breakdown.map(([n, v]) => `<div><span>${n}</span><b>+${v}</b></div>`).join('')}
         <div class="total"><span>Coins earned</span><b>🪙 +${award.coins}</b></div>
       </div>
       <div class="font" style="font-size:20px;color:#a8f07a">+${award.xpGained} XP${award.levelsGained ? ` · Rank up! → ${progress.level}` : ''}</div>
       ${award.newArenas.length ? `<div class="font" style="font-size:20px;color:#ffd84a">New arena unlocked: ${award.newArenas.map(a => a.name).join(', ')}!</div>` : ''}
+      ` : '<div class="font">Practice complete · Your record is unchanged</div>'}
       <div class="menu-row"><button class="btn" data-a="rematch">↻ Rematch</button><button class="btn blue" data-a="shop">🛒 Shop</button><button class="btn grey" data-a="menu">Home</button></div>
     </div>`);
+    if (game.guidedReplay) {
+      el.querySelector('[data-a=shop]').remove();
+      el.querySelector('[data-a=rematch]').onclick = () => this.app.startMatch([], {guidedReplay:true});
+      el.querySelector('[data-a=menu]').onclick = () => this.app.toMenu();
+      this.root.appendChild(el);
+      return;
+    }
     setTimeout(() => this.app.audio.play('coins'), 1400);
+    if (game.guided) {
+      const next = $('<button class="btn" data-a="continue">Continue to Shop ›</button>');
+      next.onclick = () => this.afterFirstBattle();
+      el.querySelector('.menu-row').replaceChildren(next);
+      this.root.appendChild(el);
+      return;
+    }
     el.querySelector('[data-a=rematch]').onclick = () => { this.app.audio.play('click'); this.app.startMatch(fillHand(progress.hand)); };
     el.querySelector('[data-a=shop]').onclick = () => { this.app.toMenu(); this.showShop(); };
     el.querySelector('[data-a=menu]').onclick = () => { this.app.toMenu(); };

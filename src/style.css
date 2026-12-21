@@ -662,3 +662,56 @@ canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: b
   .hand-screen.pick-in .swap-selected {animation:deck-wiggle 1.45s ease-in-out infinite; transform-origin:50% 70%}
   .hand-screen.pick-out .hand-slots .card:is(:hover,:focus-visible) {animation:none}
 }
+
+/* Team orientation and placement cues */
+.bunker-panel.me {border-left:5px solid #52afff}
+.bunker-panel.enemy {border-right:5px solid #ff6459}
+.bunker-panel .who strong {font:inherit; color:#77c8ff; margin-right:6px}
+.bunker-panel.enemy .who strong {color:#ff8676}
+.bunker-panel.enemy .who span:first-child {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#ui .passthru > :is(.side-labels,.field-prompt) {position:fixed; pointer-events:none; z-index:6}
+#ui .passthru > :is(.side-labels,.field-prompt)[hidden] {display:none}
+.side-labels {left:4%; right:4%; top:31%; display:flex; justify-content:space-between; font:clamp(18px,1.6vw,27px) var(--font)}
+.side-labels.guided {font-size:clamp(21px,2vw,34px)}
+.side-labels span,.field-prompt {border-radius:14px; padding:8px 16px; box-shadow:0 4px 12px #0006; text-shadow:0 2px #0005}
+.side-labels span {background:#115cbce8; border:2px solid #90d6ff}
+.side-labels span + span {background:#a62a2be8; border-color:#ff968c}
+.field-prompt {left:50%; transform:translateX(-50%); top:86px; max-width:80vw; text-align:center; font:800 16px var(--body); background:#0d1533ed; border:1px solid #abbff077}
+.field-prompt.guided {font:clamp(18px,1.65vw,25px) var(--font); border:2px solid #ffd158}
+#ui .passthru:has(.field-prompt:not([hidden])) .sab-status {top:146px}
+.spell-tag {position:absolute; left:50%; bottom:35%; transform:translateX(-50%); background:#452674f5; font:clamp(11px,.94vw,16px) var(--font); color:white; border-radius:7px; padding:2px 4px; white-space:nowrap; pointer-events:none}
+.spell-tag.away {background:#136044}
+.spell-tag.home {background:#175fac}
+.hud-bottom .atk .group-label {color:#83ffc0}
+.starter-shop {gap:clamp(8px,2vh,24px); background:#080f25e8; padding:18px; overflow:auto; text-align:center}
+.starter-shop h2 {font:clamp(26px,3vw,48px) var(--font); color:var(--gold); margin:0}
+.starter-shop p {margin:0; font:800 clamp(15px,1.35vw,21px) var(--body)}
+.starter-shop .picks {display:flex; gap:2vw; justify-content:center}
+.starter-shop .pick {display:flex; flex-direction:column; align-items:center; gap:1.5vh; background:linear-gradient(#283967,#121d3c); border:1px solid #819fdf80; border-radius:20px; padding:2vh 1vw; width:min(29vw,312px); font:800 clamp(15px,1.3vw,19px) var(--body)}
+.starter-shop .pick .card {width:min(17vw,23vh); height:min(22vw,29vh); cursor:default}
+.starter-shop .pick .card img {height:calc(100% - 20px)}
+.starter-shop .pick .card .name {font-size:clamp(16px,1.4vw,22px)}
+.starter-shop .pick small {margin-top:auto; color:#ceddfa}
+.starter-shop .pick button {font-size:clamp(16px,1.5vw,21px)}
+@media (max-width:1180px) { .bunker-panel .who {font-size:16px} }
+.card-group[data-coach] {position:relative}
+.card-group[data-coach]::after {
+  content:attr(data-coach) " ↓"; position:absolute; bottom:calc(100% + 17px);
+  background:#ffda64; color:#182042; border-radius:14px; padding:8px 15px;
+  box-shadow:0 4px 0 #ad6e16, 0 8px 18px #0008; white-space:nowrap;
+  font:clamp(17px,1.5vw,24px) var(--font); pointer-events:none;
+}
+.card-group.atk[data-coach]::after {right:0}
+@media (prefers-reduced-motion:no-preference) {
+  .card-group[data-coach]::after {animation:coachBounce .8s ease-in-out infinite alternate}
+  @keyframes coachBounce {to {transform:translateY(-5px)}}
+}
+.practice-sides {display:block; font:clamp(21px,2.2vw,34px)/1.42 var(--font); margin:0 auto 8px}
+.practice-sides b {padding:0 .22em; border-radius:.25em; white-space:nowrap}
+.practice-sides .ally-goal {background:#104182}
+.practice-sides .enemy-goal {background:#852638}
+.practice-upgrade .up {font-size:21px; margin:8px}
+.practice-upgrade .up small {font-size:15px}
+.first-battle {background:#080e26a8;text-align:center}
+.first-battle h2 {font-size:clamp(28px,4vw,52px)}
+.first-battle p {margin:0 0 10px;font:clamp(20px,2vw,30px) var(--font)}

@@ -224,6 +224,25 @@ export class Effects {
     this.texts.push(t);
   }
 
+  reset() {
+    // A new arena must not inherit fog, shots or damage labels from practice.
+    for (const particles of [this.glow, this.smoke]) {
+      particles.p.length = 0;
+      particles.geo.setDrawRange(0, 0);
+    }
+    for (const effect of [...this.tracers, ...this.rings]) {
+      effect.active = false;
+      effect.mesh.visible = false;
+    }
+    this.debris.length = 0;
+    this.boneMesh.count = this.chunkMesh.count = 0;
+    for (const text of this.texts) {
+      text.el.style.display = 'none';
+      this.textPool.push(text);
+    }
+    this.texts.length = 0;
+  }
+
   update(dt, camera) {
     this.glow.update(dt); this.smoke.update(dt);
     for (const t of this.tracers) {

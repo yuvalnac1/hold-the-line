@@ -1,6 +1,6 @@
 // Pure game simulation — no DOM, no rendering. Runs in the browser and in Node (balance tests).
 import { CONFIG, MACHINES, cardKind, bunkerStats, BOSS_TIMELINE, BOSS_CYCLE } from './config.js';
-import { LANES, lanePoint, isBuildable, BUILD_TILES, LANE_SAMPLES, BUNKER, tileKey } from './arena.js';
+import { LANES, nearestLane, lanePoint, isBuildable, BUILD_TILES, LANE_SAMPLES, BUNKER, tileKey } from './arena.js';
 
 const TARGET_MODES = ['first', 'last', 'strongest', 'closest'];
 export { TARGET_MODES };
@@ -78,6 +78,7 @@ export class Game {
 
   // ----- multipliers over time -----
   escalationStacks(t = this.t) {
+    if (this.tutorial) return 0; // Reading time must never strengthen the practice swarm.
     const g = CONFIG.global;
     return t >= g.escalationStart ? Math.floor((t - g.escalationStart) / g.escalationEvery) + 1 : 0;
   }
@@ -242,6 +243,7 @@ export class Game {
       drone: type === 'drone' ? { x: i + 0.5, y: j + 0.5, vx: 0, vy: 0 } : null,
       lunge: 0, built: this.t,
     };
+    if (type === 'samurai') def.guardLane = nearestLane(side, def.x, def.y);
     this.defenders.push(def);
     this.occupied[side].set(tileKey(i, j), def);
     this.emit({ type: 'place', def });
@@ -333,7 +335,7 @@ export class Game {
     const samples = LANE_SAMPLES[side][laneIdx];
     let cov = 0;
     for (const def of this.defenders) {
-      if (def.side !== side) continue;
+      if (def.side !== side || (def.guardLane != null && def.guardLane !== laneIdx)) continue;
       const s = defStats(def);
       if (def.type === 'commander') continue;
       const dps = def.type === 'drone' ? s.damage * s.fireRate * 0.6 : s.damage * Math.max(1, s.fireRate) * (s.splash ? 1.6 : 1) * (s.burst || 1);
@@ -646,6 +648,7 @@ export class Game {
   // Is unit targetable by this defender?
   canTarget(def, s, u) {
     if (!u.alive || u.side !== def.side || u.d < 0.2) return false;
+    if (def.guardLane != null && u.lane !== def.guardLane) return false;
     if (this.hiddenByFog(u)) return false;
     if (u.invisible && !u.revealed && !s.detect) return false;
     return true;

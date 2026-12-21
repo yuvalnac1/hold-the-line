@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { buildUndead, buildDefender, droneModel, mat, G, TEAM_COLORS } from './models.js';
 import { Effects } from './effects.js';
 import { toWorld, terrainHeight } from './scene.js';
-import { CONFIG, MACHINES } from '../config.js';
+import { CONFIG, MACHINES, spellSide } from '../config.js';
 import { LANES, BUILD_TILES, W, H, HALF, lanePoint } from '../arena.js';
 import { defStats } from '../sim.js';
 
@@ -29,6 +29,7 @@ export class View {
   }
 
   reset() {
+    this.fx.reset();
     for (const m of this.units.values()) this.scene.remove(m.root, m.hb);
     for (const m of this.defs.values()) this.scene.remove(m.root);
     for (const m of this.projs.values()) this.scene.remove(m);
@@ -43,6 +44,7 @@ export class View {
     for (const h of this.hitters || []) this.scene.remove(h.m.root);
     this.hitters = [];
     this.selected = null;
+    this.guide = null;
     this.clearPreview();
   }
 
@@ -70,7 +72,7 @@ export class View {
     if (this.tiles) { s.remove(this.tiles); this.tiles.dispose(); }
     if (this.laneRibbons) for (const r of this.laneRibbons.flat()) { s.remove(r); r.geometry.dispose(); }
     const tg = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2);
-    this.tiles = new THREE.InstancedMesh(tg, new THREE.MeshBasicMaterial({ color: 0x66ff88, transparent: true, opacity: 0.16, depthWrite: false }), BUILD_TILES[0].length);
+    this.tiles = new THREE.InstancedMesh(tg, new THREE.MeshBasicMaterial({ color: 0x28ff58, transparent: true, opacity: 0.64, depthWrite: false }), BUILD_TILES[0].length);
     this.tiles.visible = false; s.add(this.tiles);
     this.tilesFor = null;
     this.laneRibbons = [[], []];
@@ -124,21 +126,46 @@ export class View {
     this.rangeFill.material.color.setHex(col); this.rangeEdge.material.color.setHex(col);
     this.tileHi.visible = true; toWorld(gx, gy, this.tileHi.position); this.tileHi.position.y = 0.07;
     this.tileHi.material.color.setHex(col);
-    // free tiles
+    if (!this.guide?.tiles) this.showTiles(game);
+  }
+  showTiles(game, practiceSpot) {
     const d = new THREE.Object3D(); let n = 0;
     for (const t of BUILD_TILES[0]) {
+      if (practiceSpot && t !== practiceSpot) continue;
       if (game.occupied[0].has(t.i * 100 + t.j)) continue;
       toWorld(t.x, t.y, d.position); d.position.y = terrainHeight(t.x, t.y) + 0.04; d.updateMatrix(); this.tiles.setMatrixAt(n++, d.matrix);
     }
     this.tiles.count = n; this.tiles.instanceMatrix.needsUpdate = true; this.tiles.visible = true;
   }
+  guideCard(id, game, practiceSpot) {
+    const spell = CONFIG.sabotage[id];
+    const side = spell ? spellSide(id) : Number(!!CONFIG.undead[id]);
+    const strong = game?.guided || game?.tutorial;
+    const half = spell?.target === 'self' || spell?.target === 'enemyHalf';
+    this.guide = id ? { side, half, middleOnly: game?.tutorial && id === 'fog', tiles: !!CONFIG.defenders[id], gates: !!CONFIG.undead[id],
+      lanes: !!CONFIG.undead[id] || spell?.target.endsWith('Lane'), strong } : null;
+    if (this.guide?.tiles) this.showTiles(game, practiceSpot);
+    this.tiles.material.opacity = strong ? 0.82 : 0.64;
+    this.halfHi.position.x = (side ? 1 : -1) * (W - HALF) / 2;
+    this.halfHi.material.color.setHex(side ? 0x51ffa1 : 0x388cff);
+    this.halfHi.material.opacity = strong ? 0.21 : 0.09;
+    this.clearPreview();
+  }
   clearPreview() {
     if (this.previewModel) this.previewModel.visible = false;
-    this.range.visible = false; this.tileHi.visible = false; this.tiles.visible = false;
-    this.highlightGate(null); this.highlightLane(null); this.halfHi.visible = false;
+    this.range.visible = false; this.tileHi.visible = false; this.tiles.visible = !!this.guide?.tiles;
+    this.highlightGate(null); this.highlightLane(null); this.halfHi.visible = !!this.guide?.half;
   }
   highlightGate(lane) { this.hiGate = lane; }
-  highlightLane(lane, side = 1) { for (let s = 0; s < 2; s++) this.laneRibbons[s].forEach((m, l) => m.visible = this.showPaths || (s === side && l === lane)); }
+  highlightLane(lane, side = 1) {
+    for (let s = 0; s < 2; s++) this.laneRibbons[s].forEach((m, l) => {
+      const hovered = s === side && l === lane;
+      const guided = this.guide?.lanes && this.guide.side === s && (!this.guide.middleOnly || l === 1);
+      m.visible = !!(this.showPaths || hovered || guided);
+      m.material.color.setHex(s ? 0x51ffa1 : 0x48aeff);
+      m.material.opacity = hovered ? 0.65 : this.guide?.strong ? 0.38 : 0.18;
+    });
+  }
   highlightHalf(on) { this.halfHi.visible = on; }
   select(def) { this.selected = def; }
   setShowDebug(on, game) {
@@ -162,7 +189,7 @@ export class View {
     this.continuous(game, dt, t);
     // gates
     for (let side = 0; side < 2; side++) this.stage.gates[side].forEach((g, l) => {
-      const target = side === 1 && this.hiGate === l ? 1 : 0;
+      const target = side !== 1 ? 0 : this.hiGate === l ? 1 : this.guide?.gates ? 0.6 : 0;
       g.uHi.value += (target - g.uHi.value) * Math.min(1, dt * 10);
       g.light.intensity = g.baseIntensity * (1 + g.uHi.value * 1.5) * (0.9 + Math.sin(t * 3 + l) * 0.1);
     });

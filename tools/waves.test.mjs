@@ -33,6 +33,8 @@ test('actual swarms mirror types and lanes, respect the timer and skip practice'
   const wave = side => g.units.filter(u => u.side === side).map(u => [u.type,u.lane,u.d]);
   assert.deepEqual(wave(0),wave(1));
   assert.ok(g.units.length && g.units.every(u=>u.neutral));
+  // Isolate the timer from crowd limits when a random lane repeats.
+  g.units.length = 0;
   g.updateWaves(g.wavePace(g.t).interval - 0.01);
   assert.equal(g.waveNo,1);
   g.updateWaves(0.02);
@@ -68,7 +70,7 @@ test('bosses and split units retain automatic scaling through Frenzy', () => {
   const imps = g.units.filter(u => u.type === 'imp');
   assert.ok(imps.length && imps.every(u => u.neutral && u.hpMult === boss.hpMult));
   const boost = CONFIG.global.lateSpeed * g.pace * g.lateStacks();
-  assert.equal(g.speedMult(true),1 + boost * 0.5);
+  assert.ok(Math.abs(g.speedMult(true) - (1 + boost * 0.5)) < 1e-12);
   assert.ok(g.speedMult(false) > g.speedMult(true));
   assert.ok(g.hpMult(false) > g.hpMult(true));
 });

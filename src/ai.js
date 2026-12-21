@@ -1,6 +1,6 @@
 // Computer opponent. Works through the same Game API the player uses.
 import { DECK_SIZE, CONFIG, cardKind, MACHINES } from './config.js';
-import { BUILD_TILES, LANES } from './arena.js';
+import { BUILD_TILES, LANES, nearestLane } from './arena.js';
 import { defStats } from './sim.js';
 
 const DEF_PRIORITY = ['rifleman', 'grenadier', 'samurai', 'mgnest', 'flamethrower', 'sniper', 'missile', 'tank', 'drone', 'commander'];
@@ -47,6 +47,7 @@ export class AI {
     this.pushLane = Math.floor(Math.random() * 3);
     this.saveTarget = 0;
     this.lastThreat = [0, 0, 0];
+    this.openingLanes = new Set();
   }
 
   decisionInterval() {
@@ -79,6 +80,24 @@ export class AI {
     const myDefs = g.defenders.filter(d => d.side === this.side);
     const t = g.t;
 
+    // Cover each lane before banking for attacks. A rush gets first priority.
+    const lanes = [0, 1, 2];
+    const missing = lanes.filter(l => !this.openingLanes.has(l) || !cov[l]);
+    if (missing.length && myDefs.length < CONFIG.global.buildSpotsPerSide && me.hand.includes('rifleman')) {
+      const lane = missing.sort((a,b) => th[b] - th[a] || cov[a] - cov[b])[0];
+      const tile = this.bestSpot('rifleman', lane);
+      if (tile && g.placeDefender(this.side, 'rifleman', tile.i, tile.j)) {
+        this.openingLanes.add(lane);
+        this.timer = 1;
+        return;
+      }
+    }
+    // Keep some memory of sustained attacks even after a wave is cleared.
+    this.lastThreat = th.map((hp,l) => this.lastThreat[l] * 0.6 + hp);
+    const pressure = th.map((hp,l) => hp + this.lastThreat[l] * 0.3);
+    const learning = g.guided && this.side === 1;
+    if (learning && t < 30) return;
+
     // Defence budget: more early, less later (attack must outgrow defence).
     const defShare = t < 60 ? 0.55 : t < 150 ? 0.45 : 0.32;
     const totalSpent = me.spent.attack + me.spent.defence + 1;
@@ -92,7 +111,7 @@ export class AI {
     const urgent = th.some((hp, lane) => hp > cov[lane] * 0.65 + 6);
     const priorityDefence = t >= 60 && (myDefs.length < targetDefs || urgent);
     if (priorityDefence) {
-      if (this.defend(th, cov, ghostTrouble)) return;
+      if (this.defend(pressure, cov, ghostTrouble)) return;
       if (myDefs.length < targetDefs && me.energy < 100) return;
     }
 
@@ -118,7 +137,7 @@ export class AI {
       }
     }
     let acted = false;
-    if (!priorityDefence && (wantDefence || myDefs.length < 2)) acted = this.defend(th, cov, ghostTrouble);
+    if (!priorityDefence && (wantDefence || myDefs.length < 2)) acted = this.defend(pressure, cov, ghostTrouble);
     // Let the first neutral patrol demonstrate the lanes before any paid rush.
     if (t < 16 - this.skill * 8) return;
     // Frequent decisions can drain every tick on skeletons before a defender is affordable.
@@ -136,12 +155,14 @@ export class AI {
     let best = null, bv = -Infinity;
     for (const tile of BUILD_TILES[this.side]) {
       if (g.canPlace(this.side, type, tile.i, tile.j) !== 'ok') continue;
+      if (type === 'samurai' && nearestLane(this.side, tile.x, tile.y) !== laneIdx) continue;
       let v = 0;
       if (type === 'commander') {
         for (const d of g.defenders) if (d.side === this.side && Math.hypot(d.x - tile.x, d.y - tile.y) <= s.range) v += 1;
       } else {
         const r = type === 'drone' ? 3 : s.range;
         for (let l = 0; l < 3; l++) {
+          if (type === 'samurai' && l !== laneIdx) continue;
           const lane = lanes[l];
           let n = 0;
           for (let d = 0.5; d < lane.length; d += 0.75) {
@@ -167,7 +188,7 @@ export class AI {
       const v = (th[l] + 1.5) / (cov[l] + 1) / Math.sqrt(LANES[this.side][l].length / 17);
       if (v > worst) { worst = v; lane = l; }
     }
-    if (this.diff === 'easy') lane = Math.floor(Math.random() * 3);
+    if (this.diff === 'easy' && !th.some(Boolean)) lane = Math.floor(Math.random() * 3);
 
     // upgrades first if they directly solve a problem
     const myDefs = g.defenders.filter(d => d.side === this.side);
@@ -235,7 +256,8 @@ export class AI {
     }
     // Between offensives: steady pressure with a capped budget (the rest is saved for the next offensive).
     const ramp = Math.min(1, Math.max(0, (t - 12) / 55));
-    const cap = (c.aiPressureBase + t * c.aiPressurePerSec) * (0.22 + 0.78 * ramp);
+    const opening = g.guided && this.side === 1 ? Math.min(1, 0.4 + (t - 30) / 120) : 1;
+    const cap = opening * (c.aiPressureBase + t * c.aiPressurePerSec) * (0.22 + 0.78 * ramp);
     // Keep enough to respond to a counterattack while the defence is thin.
     const reserve = t < 60 && g.defenders.filter(d => d.side === this.side).length < 3 ? 25 : 0;
     const budget = Math.min(cap, me.energy - reserve, me.energy * (this.diff === 'easy' ? 0.5 : t < 45 ? 0.65 : 1));
